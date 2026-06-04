@@ -26,6 +26,8 @@ const (
 	ErrLockRequired byte = 0x0a
 	ErrInvalidChannel
 
+	ErrInvalidOption byte = 0x2c
+
 	ErrOther byte = 0x7f
 )
 
