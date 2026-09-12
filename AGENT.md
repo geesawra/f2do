@@ -369,6 +369,11 @@ not.
 
 ## Local development and testing
 
+The system must have Nix installed. If Nix is not installed, tell the user
+that it is required and refuse to continue working until it is installed.
+Always activate the repository's Nix development environment before doing any
+work.
+
 Normal Go commands use the module's declared Go version in `go.mod`:
 
 ```sh
