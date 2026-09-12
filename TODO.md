@@ -1,0 +1,106 @@
+# f2do implementation checklist
+
+This is the project’s canonical implementation-status checklist. Keep the
+CTAP2.1 core and Tamago adaptation tracks separate. Mark an item complete only
+when the implementation and relevant tests exist.
+
+## Implemented groundwork
+
+- [x] Define the repository’s CTAPHID packet sizes and basic packet formats.
+- [x] Parse fixed-size CTAPHID initialization and continuation packets.
+- [x] Assemble single- and multi-packet transactions.
+- [x] Fragment responses into fixed-size CTAPHID packets.
+- [x] Provide basic channel allocation through `CTAPHID_INIT`.
+- [x] Provide initial CTAPHID command constants and arbitration scaffolding.
+- [x] Define the initial `safe.Safe` PIN/reset contract.
+- [x] Provide a concurrent in-memory `safe.Memory` implementation as a
+  preliminary test backend.
+- [x] Provide initial CTAP2 command dispatch for GetInfo, MakeCredential, and
+  Reset.
+- [x] Provide the Linux `dummy_hcd` USB HID gadget setup script and process
+  harness.
+- [x] Add initial unit tests for APDU parsing, CTAPHID framing/transactions,
+  and the generic set/map helpers.
+
+## `f2e2do` unattended testbed — prerequisite
+
+- [ ] Add `cmd/f2e2do` as an unattended relying-party and platform-client
+  program using the proposed Go passkey package.
+- [ ] Drive registration and login over the host-side HID device, including
+  client-data construction, PIN authorization, CTAP2 requests, and WebAuthn
+  response verification.
+- [ ] Use `f2e2do` as the primary tool for steering CTAP2.1 implementation and
+  debugging interoperability bugs before relying on a browser.
+
+## CTAP2.1 core — priority
+
+### 1. Freeze the protocol profile — `authenticatorGetInfo` (`0x04`)
+
+- [ ] Freeze the selected CTAP2.1 profile and PIN/UV protocol.
+- [ ] Make `authenticatorGetInfo` advertise only implemented capabilities.
+
+### 2. Establish the Safe boundary
+
+- [ ] Complete the Safe interfaces for PIN state, tokens, credentials,
+  signing, counters, and reset.
+- [ ] Fix and test the in-memory Safe implementation, including the current
+  PIN-state semantics and input-memory handling.
+
+### 3. Implement PIN/UV negotiation — `authenticatorClientPIN` (`0x06`)
+
+- [ ] Implement the selected CTAP2.1 `authenticatorClientPIN` flow.
+- [ ] Test key agreement, PIN setup, retries, token permissions, RP binding,
+  expiry, and invalid authorization.
+
+### 4. Implement passkey registration — `authenticatorMakeCredential` (`0x01`)
+
+- [ ] Implement `authenticatorMakeCredential` for ES256 discoverable
+  credentials with `none` attestation.
+- [ ] Enforce the MVP’s discoverable-credential and one-applicable-credential-
+  per-RP limitations.
+
+### 5. Implement passkey authentication — `authenticatorGetAssertion` (`0x02`)
+
+- [ ] Implement `authenticatorGetAssertion` with RP lookup, PIN
+  authorization, signing, flags, and counters.
+- [ ] Keep `authenticatorGetNextAssertion` post-MVP by ensuring the MVP does
+  not return `numberOfCredentials`.
+
+### 6. Implement reset and state clearing — `authenticatorReset` (`0x07`)
+
+- [ ] Implement `authenticatorReset` and complete state clearing.
+
+### 7. Complete CTAPHID integration — `INIT`, `CBOR`, `KEEPALIVE`, `CANCEL`
+
+- [ ] Complete the CTAPHID path required by the browser E2E flow, including
+  timeout, cancellation, concurrency, and CTAPHID/CTAP2 error separation.
+
+### 8. Verify the vertical slice
+
+- [ ] Add protocol-vector, negative, fuzz, and signature-verification tests.
+- [ ] Demonstrate registration and login through Linux `dummy_hcd` with a
+  real browser and relying party.
+
+## Tamago adaptation — secondary priority
+
+- [ ] Identify the platform boundaries for USB, timers, entropy, storage, and
+  logging.
+- [ ] Implement Tamago-compatible adapters behind those interfaces.
+- [ ] Build the same CTAP2.1 core against the Tamago adapters.
+- [ ] Verify that selected dependencies and crypto work with Tamago.
+- [ ] Demonstrate that the protocol code and call paths remain substantially
+  unchanged between Linux and Tamago.
+- [ ] Validate the Tamago authenticator with a real browser and relying party.
+
+## Post-MVP
+
+- [ ] Add `authenticatorGetNextAssertion` for multiple applicable credentials.
+- [ ] Add credential management if needed for the demonstration.
+- [ ] Add `hmac-secret` only with complete credential-bound extension support.
+
+## Explicitly out of scope
+
+- Biometrics and built-in user-verification modalities.
+- CTAP1/U2F.
+- Large blobs and related storage commands.
+- Enterprise attestation.
