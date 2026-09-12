@@ -1,3 +1,5 @@
+filippo.io/passkey v0.0.0-20260823133140-f9183523f3d8 h1:kqK0AUgs4tCcvJ7d3IA77jXA+9c7tVQ2SUS2PKWzwIw=
+filippo.io/passkey v0.0.0-20260823133140-f9183523f3d8/go.mod h1:kjUQv2fHA5GSIpIvwP2V4Ndnsj4fS1zmmBJi4DLpz8k=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/empijei/srpc v0.0.0-20260311074033-f009dbbd7289 h1:sK6MOJekxDkf/GzFUPo3MbONjMCaLBDKk3EUaRp8I70=

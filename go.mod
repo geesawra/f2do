@@ -1,8 +1,9 @@
 module github.com/geesawra/f2do
 
-go 1.26.0
+go 1.27.0
 
 require (
+	filippo.io/passkey v0.0.0-20260823133140-f9183523f3d8
 	github.com/empijei/srpc v0.0.0-20260311074033-f009dbbd7289
 	github.com/empijei/tst v0.0.0-20260306213552-2a12dadad83d
 	github.com/google/go-cmp v0.7.0
