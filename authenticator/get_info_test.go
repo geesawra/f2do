@@ -25,6 +25,9 @@ func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
 	if len(response.Extensions) != 0 {
 		t.Fatalf("extensions = %q, want none", response.Extensions)
 	}
+	if len(response.PinUvAuthProtocols) != 1 || response.PinUvAuthProtocols[0] != 2 {
+		t.Fatalf("PIN/UV auth protocols = %v, want [2]", response.PinUvAuthProtocols)
+	}
 	if response.Options["rk"] != true || response.Options["clientPin"] {
 		t.Fatalf("options = %v", response.Options)
 	}

@@ -36,8 +36,8 @@ when the implementation and relevant tests exist.
 
 ### 1. Freeze the protocol profile — `authenticatorGetInfo` (`0x04`)
 
-- [ ] Freeze the selected CTAP2.1 profile and PIN/UV protocol.
-- [ ] Make `authenticatorGetInfo` advertise only implemented capabilities.
+- [x] Freeze the selected CTAP2.1 profile and PIN/UV protocol.
+- [x] Make `authenticatorGetInfo` advertise only implemented capabilities.
 
 ### 2. Establish the Safe boundary
 
