@@ -4,19 +4,27 @@ import (
 	"fmt"
 
 	"github.com/geesawra/f2do/ctaphid"
+	"github.com/geesawra/f2do/safe"
 	"go.uber.org/zap"
 )
 
 type Authenticator struct {
-	l *zap.SugaredLogger
+	l     *zap.SugaredLogger
+	store safe.Safe
 }
 
-func New(l *zap.SugaredLogger) *Authenticator {
+// New returns an authenticator using store for PIN, credential, signing, and
+// reset state.
+func New(store safe.Safe, l *zap.SugaredLogger) *Authenticator {
+	if store == nil {
+		store = safe.NewMemory()
+	}
 	if l == nil {
 		l = zap.NewNop().Sugar()
 	}
 	return &Authenticator{
-		l: l,
+		l:     l,
+		store: store,
 	}
 }
 

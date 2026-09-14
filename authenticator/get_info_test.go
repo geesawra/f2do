@@ -34,7 +34,7 @@ func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
 }
 
 func TestProcessRejectsEmptyCommand(t *testing.T) {
-	a := New(nil)
+	a := New(nil, nil)
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			t.Fatalf("Process panicked: %v", recovered)

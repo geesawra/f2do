@@ -41,9 +41,9 @@ when the implementation and relevant tests exist.
 
 ### 2. Establish the Safe boundary
 
-- [ ] Complete the Safe interfaces for PIN state, tokens, credentials,
+- [x] Complete the Safe interfaces for PIN state, tokens, credentials,
   signing, counters, and reset.
-- [ ] Fix and test the in-memory Safe implementation, including the current
+- [x] Fix and test the in-memory Safe implementation, including the current
   PIN-state semantics and input-memory handling.
 
 ### 3. Implement PIN/UV negotiation — `authenticatorClientPIN` (`0x06`)

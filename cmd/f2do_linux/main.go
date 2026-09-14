@@ -14,6 +14,7 @@ import (
 
 	"github.com/geesawra/f2do/authenticator"
 	"github.com/geesawra/f2do/ctaphid"
+	"github.com/geesawra/f2do/safe"
 	"go.uber.org/zap"
 )
 
@@ -54,7 +55,7 @@ func main() {
 		http.ListenAndServe("localhost:6060", nil)
 	}()
 
-	authn := authenticator.New(l)
+	authn := authenticator.New(safe.NewMemory(), l)
 
 	h, err := ctaphid.NewArbitrator(authn.Process)
 	if err != nil {
