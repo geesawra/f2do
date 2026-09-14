@@ -7,7 +7,7 @@ import (
 	"github.com/geesawra/f2do/safe"
 )
 
-func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
+func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 	data, err := getInfo()
 	if err != nil {
 		t.Fatal(err)
@@ -26,11 +26,11 @@ func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
 	if len(response.Extensions) != 0 {
 		t.Fatalf("extensions = %q, want none", response.Extensions)
 	}
-	if len(response.PinUvAuthProtocols) != 0 {
-		t.Fatalf("PIN/UV auth protocols = %v, want none until clientPIN is implemented", response.PinUvAuthProtocols)
+	if len(response.PinUvAuthProtocols) != 1 || response.PinUvAuthProtocols[0] != 2 {
+		t.Fatalf("PIN/UV auth protocols = %v, want [2]", response.PinUvAuthProtocols)
 	}
-	if len(response.Options) != 0 {
-		t.Fatalf("options = %v, want none until credential commands are implemented", response.Options)
+	if !response.Options["rk"] || response.Options["clientPin"] {
+		t.Fatalf("options = %v, want rk=true and clientPin=false", response.Options)
 	}
 }
 
