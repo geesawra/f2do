@@ -19,6 +19,9 @@ var (
 	// ErrInvalidPIN indicates that a PIN value is empty or otherwise invalid
 	// for the storage boundary.
 	ErrInvalidPIN = errors.New("invalid PIN")
+	// ErrInvalidPINHash indicates that a candidate PIN hash has the wrong
+	// length.
+	ErrInvalidPINHash = errors.New("invalid PIN hash")
 	// ErrTokenInvalid indicates that a PIN/UV token is unknown or malformed.
 	ErrTokenInvalid = errors.New("invalid PIN/UV token")
 	// ErrTokenExpired indicates that a PIN/UV token is no longer valid.
@@ -26,8 +29,9 @@ var (
 	// ErrTokenPermission indicates that a token does not grant a requested
 	// operation.
 	ErrTokenPermission = errors.New("PIN/UV token lacks permission")
-	// ErrTokenRPBinding indicates that a token is bound to another RP.
-	ErrTokenRPBinding = errors.New("PIN/UV token is bound to another RP")
+	// ErrTokenRPBinding indicates that an RP binding is missing or does not
+	// match the token's binding.
+	ErrTokenRPBinding = errors.New("invalid PIN/UV token RP binding")
 	// ErrCredentialNotFound indicates that a credential lookup found nothing.
 	ErrCredentialNotFound = errors.New("credential not found")
 	// ErrCredentialExists indicates that the MVP credential constraint would
@@ -43,8 +47,12 @@ var (
 	ErrInvalidCredential = errors.New("invalid credential")
 )
 
-// DefaultPINRetries is the initial and reset PIN retry count.
-const DefaultPINRetries uint8 = 8
+const (
+	// DefaultPINRetries is the initial and reset PIN retry count.
+	DefaultPINRetries uint8 = 8
+	// PINHashSize is the length of LEFT(SHA-256(PIN), 16), as used by CTAP.
+	PINHashSize = 16
+)
 
 // PINStatus is the externally observable state of the authenticator PIN.
 type PINStatus struct {
@@ -89,13 +97,13 @@ type PINStore interface {
 	PINState() (PINStatus, error)
 	// SetPIN configures the PIN. It must not overwrite an existing PIN.
 	SetPIN(pin []byte) error
-	// VerifyPIN checks a PIN and updates retry state atomically.
-	VerifyPIN(pin []byte) error
-	// IssuePINToken creates a token with the requested permissions and optional
-	// RP binding.
-	IssuePINToken(permissions TokenPermission, rpID string) ([]byte, error)
-	// ValidatePINToken checks token validity, permission, and RP binding.
-	ValidatePINToken(token []byte, permission TokenPermission, rpID string) error
+	// AuthenticatePIN verifies LEFT(SHA-256(PIN), 16), updates retry state,
+	// invalidates any previous token, and issues an RP-bound replacement token
+	// atomically.
+	AuthenticatePIN(pinHash []byte, permissions TokenPermission, rpID string) ([]byte, error)
+	// UsePINToken validates a token's lifetime, permission, and RP binding and
+	// records its use for token-timer state.
+	UsePINToken(token []byte, permission TokenPermission, rpID string) error
 }
 
 // CredentialStore creates, finds, signs with, and counts discoverable

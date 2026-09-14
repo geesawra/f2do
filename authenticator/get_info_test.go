@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/geesawra/f2do/safe"
 )
 
 func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
@@ -25,16 +26,19 @@ func TestGetInfoAdvertisesOnlyTheImplementedProfile(t *testing.T) {
 	if len(response.Extensions) != 0 {
 		t.Fatalf("extensions = %q, want none", response.Extensions)
 	}
-	if len(response.PinUvAuthProtocols) != 1 || response.PinUvAuthProtocols[0] != 2 {
-		t.Fatalf("PIN/UV auth protocols = %v, want [2]", response.PinUvAuthProtocols)
+	if len(response.PinUvAuthProtocols) != 0 {
+		t.Fatalf("PIN/UV auth protocols = %v, want none until clientPIN is implemented", response.PinUvAuthProtocols)
 	}
-	if response.Options["rk"] != true || response.Options["clientPin"] {
-		t.Fatalf("options = %v", response.Options)
+	if len(response.Options) != 0 {
+		t.Fatalf("options = %v, want none until credential commands are implemented", response.Options)
 	}
 }
 
 func TestProcessRejectsEmptyCommand(t *testing.T) {
-	a := New(nil, nil)
+	a, err := New(safe.NewMemory(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			t.Fatalf("Process panicked: %v", recovered)
@@ -47,5 +51,20 @@ func TestProcessRejectsEmptyCommand(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("empty command was accepted")
+	}
+}
+
+func TestNewRequiresSafe(t *testing.T) {
+	if authenticator, err := New(nil, nil); err == nil || authenticator != nil {
+		t.Fatalf("New(nil, nil) = (%v, %v), want (nil, error)", authenticator, err)
+	}
+
+	store := safe.NewMemory()
+	authenticator, err := New(store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authenticator.store != store {
+		t.Fatal("New did not retain the provided Safe")
 	}
 }

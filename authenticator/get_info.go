@@ -15,8 +15,8 @@ var (
 type getInfoResp struct {
 	Versions           []string        `cbor:"1,keyasint"`
 	AAGUID             cbor.ByteString `cbor:"3,keyasint"`
-	Options            map[string]bool `cbor:"4,keyasint"`
-	PinUvAuthProtocols []uint8         `cbor:"5,keyasint"`
+	Options            map[string]bool `cbor:"4,keyasint,omitempty"`
+	PinUvAuthProtocols []uint8         `cbor:"5,keyasint,omitempty"`
 	Transports         []string        `cbor:"9,keyasint"`
 	Extensions         []string        `cbor:"2,keyasint,omitempty"`
 }
@@ -32,17 +32,9 @@ func getInfo() ([]byte, error) {
 	enc := em.NewEncoder(&ret)
 
 	if err := enc.Encode(getInfoResp{
-		Versions: versions,
-		AAGUID:   aaguid,
-		Options: map[string]bool{
-			"rk": true,
-			// PIN state is not implemented by this authenticator yet.  Keep
-			// the option accurate instead of advertising a usable PIN flow.
-			"clientPin": false,
-		},
-		PinUvAuthProtocols: []uint8{2},
-		Transports:         []string{"usb"},
-		Extensions:         nil,
+		Versions:   versions,
+		AAGUID:     aaguid,
+		Transports: []string{"usb"},
 	}); err != nil {
 		return nil, fmt.Errorf("encode getInfoResp: %w", err)
 	}

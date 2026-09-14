@@ -15,9 +15,9 @@ type Authenticator struct {
 
 // New returns an authenticator using store for PIN, credential, signing, and
 // reset state.
-func New(store safe.Safe, l *zap.SugaredLogger) *Authenticator {
+func New(store safe.Safe, l *zap.SugaredLogger) (*Authenticator, error) {
 	if store == nil {
-		store = safe.NewMemory()
+		return nil, fmt.Errorf("safe is nil")
 	}
 	if l == nil {
 		l = zap.NewNop().Sugar()
@@ -25,7 +25,7 @@ func New(store safe.Safe, l *zap.SugaredLogger) *Authenticator {
 	return &Authenticator{
 		l:     l,
 		store: store,
-	}
+	}, nil
 }
 
 // Process processes an authenticator command and returns a slice of bytes

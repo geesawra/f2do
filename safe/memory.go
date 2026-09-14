@@ -12,15 +12,18 @@ import (
 )
 
 const (
-	credentialIDSize = 32
-	tokenSize        = 32
-	tokenLifetime    = 2 * time.Minute
+	credentialIDSize      = 32
+	tokenSize             = 32
+	tokenInitialUseLimit  = 30 * time.Second
+	tokenMaxUsageLifetime = 10 * time.Minute
 )
 
 type pinToken struct {
-	permissions TokenPermission
-	rpID        string
-	expiresAt   time.Time
+	permissions        TokenPermission
+	rpID               string
+	initialUseDeadline time.Time
+	expiresAt          time.Time
+	used               bool
 }
 
 type storedCredential struct {
@@ -34,7 +37,7 @@ type storedCredential struct {
 type Memory struct {
 	mu sync.Mutex
 
-	pin     []byte
+	pinHash []byte
 	retries uint8
 	tokens  map[[sha256.Size]byte]pinToken
 
@@ -58,7 +61,7 @@ func (m *Memory) PINState() (PINStatus, error) {
 	defer m.mu.Unlock()
 
 	return PINStatus{
-		Set:     len(m.pin) > 0,
+		Set:     len(m.pinHash) > 0,
 		Retries: m.retries,
 	}, nil
 }
@@ -71,72 +74,71 @@ func (m *Memory) SetPIN(pin []byte) error {
 	if len(pin) == 0 {
 		return ErrInvalidPIN
 	}
-	if len(m.pin) > 0 {
+	if len(m.pinHash) > 0 {
 		return ErrPINSet
 	}
 
-	m.pin = cloneBytes(pin)
+	digest := sha256.Sum256(pin)
+	m.pinHash = cloneBytes(digest[:PINHashSize])
 	m.retries = DefaultPINRetries
 	return nil
 }
 
-// VerifyPIN checks a PIN and atomically updates the retry count.
-func (m *Memory) VerifyPIN(pin []byte) error {
+// AuthenticatePIN verifies a PIN hash and atomically issues a replacement
+// token.
+func (m *Memory) AuthenticatePIN(pinHash []byte, permissions TokenPermission, rpID string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(m.pin) == 0 {
-		return ErrNoPIN
-	}
-	if m.retries == 0 {
-		return ErrPINBlocked
-	}
-
-	if subtle.ConstantTimeCompare(pin, m.pin) == 1 {
-		m.retries = DefaultPINRetries
-		return nil
-	}
-
-	m.retries--
-	return ErrWrongPIN
-}
-
-// IssuePINToken creates an opaque token with an optional RP binding.
-func (m *Memory) IssuePINToken(permissions TokenPermission, rpID string) ([]byte, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if len(m.pin) == 0 {
+	if len(m.pinHash) == 0 {
 		return nil, ErrNoPIN
+	}
+	if len(pinHash) != PINHashSize {
+		return nil, ErrInvalidPINHash
 	}
 	if !validPermissions(permissions) {
 		return nil, ErrTokenPermission
 	}
-	if m.tokens == nil {
-		m.tokens = make(map[[sha256.Size]byte]pinToken)
+	if rpID == "" {
+		return nil, ErrTokenRPBinding
+	}
+	if m.retries == 0 {
+		return nil, ErrPINBlocked
 	}
 
+	if subtle.ConstantTimeCompare(pinHash, m.pinHash) != 1 {
+		m.retries--
+		return nil, ErrWrongPIN
+	}
+
+	token := make([]byte, tokenSize)
+	var tokenDigest [sha256.Size]byte
 	for {
-		token := make([]byte, tokenSize)
 		if _, err := rand.Read(token); err != nil {
 			return nil, err
 		}
-		digest := sha256.Sum256(token)
-		if _, exists := m.tokens[digest]; exists {
+		tokenDigest = sha256.Sum256(token)
+		if _, exists := m.tokens[tokenDigest]; exists {
 			continue
 		}
-		m.tokens[digest] = pinToken{
-			permissions: permissions,
-			rpID:        rpID,
-			expiresAt:   m.currentTime().Add(tokenLifetime),
-		}
-		return token, nil
+		break
 	}
+
+	m.retries = DefaultPINRetries
+	now := m.currentTime()
+	m.tokens = map[[sha256.Size]byte]pinToken{
+		tokenDigest: {
+			permissions:        permissions,
+			rpID:               rpID,
+			initialUseDeadline: now.Add(tokenInitialUseLimit),
+			expiresAt:          now.Add(tokenMaxUsageLifetime),
+		},
+	}
+	return token, nil
 }
 
-// ValidatePINToken checks an opaque token's expiry, permission, and RP
-// binding.
-func (m *Memory) ValidatePINToken(token []byte, permission TokenPermission, rpID string) error {
+// UsePINToken validates an opaque token and records its first use.
+func (m *Memory) UsePINToken(token []byte, permission TokenPermission, rpID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -148,7 +150,8 @@ func (m *Memory) ValidatePINToken(token []byte, permission TokenPermission, rpID
 	if !ok {
 		return ErrTokenInvalid
 	}
-	if !m.currentTime().Before(entry.expiresAt) {
+	now := m.currentTime()
+	if !now.Before(entry.expiresAt) || (!entry.used && !now.Before(entry.initialUseDeadline)) {
 		delete(m.tokens, digest)
 		return ErrTokenExpired
 	}
@@ -158,6 +161,8 @@ func (m *Memory) ValidatePINToken(token []byte, permission TokenPermission, rpID
 	if entry.rpID != "" && entry.rpID != rpID {
 		return ErrTokenRPBinding
 	}
+	entry.used = true
+	m.tokens[digest] = entry
 	return nil
 }
 
@@ -270,8 +275,8 @@ func (m *Memory) Reset() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for i := range m.pin {
-		m.pin[i] = 0
+	for i := range m.pinHash {
+		m.pinHash[i] = 0
 	}
 	for _, stored := range m.credentials {
 		if stored.privateKey != nil && stored.privateKey.D != nil {
@@ -279,7 +284,7 @@ func (m *Memory) Reset() error {
 		}
 	}
 
-	m.pin = nil
+	m.pinHash = nil
 	m.retries = DefaultPINRetries
 	m.tokens = make(map[[sha256.Size]byte]pinToken)
 	m.credentials = make(map[string]*storedCredential)

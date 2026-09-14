@@ -55,7 +55,10 @@ func main() {
 		http.ListenAndServe("localhost:6060", nil)
 	}()
 
-	authn := authenticator.New(safe.NewMemory(), l)
+	authn, err := authenticator.New(safe.NewMemory(), l)
+	if err != nil {
+		l.Fatalln("setup authenticator:", err)
+	}
 
 	h, err := ctaphid.NewArbitrator(authn.Process)
 	if err != nil {
