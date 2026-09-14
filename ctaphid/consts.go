@@ -15,16 +15,16 @@ ERR_OTHER 	0x7F 	Unspecified error
 */
 
 const (
-	ErrSuccess byte = 0x00
-	ErrInvalidCmd
-	ErrInvalidPar
-	ErrInvalidLen
-	ErrInvalidSeq
-	ErrMsgTimeout
-	ErrChannelBusy
+	ErrSuccess     byte = 0x00
+	ErrInvalidCmd  byte = 0x01
+	ErrInvalidPar  byte = 0x02
+	ErrInvalidLen  byte = 0x03
+	ErrInvalidSeq  byte = 0x04
+	ErrMsgTimeout  byte = 0x05
+	ErrChannelBusy byte = 0x06
 
-	ErrLockRequired byte = 0x0a
-	ErrInvalidChannel
+	ErrLockRequired   byte = 0x0a
+	ErrInvalidChannel byte = 0x0b
 
 	ErrInvalidOption byte = 0x2c
 

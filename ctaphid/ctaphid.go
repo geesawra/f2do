@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/geesawra/f2do/lib/tmap"
 	"go.uber.org/zap"
@@ -34,6 +35,7 @@ type Arbitrator struct {
 	transactions tmap.Map[channelID, *Transaction]
 	handler      Handler
 	l            *zap.SugaredLogger
+	mu           sync.Mutex
 }
 
 // NewArbitrator returns a new Arbitrator configured with the provided handler.
@@ -65,6 +67,9 @@ func peekChannelID(data []byte) (channelID, error) {
 // Process processes data, calling the user handler contained in a if appropriate.
 // If resp is nil, no data needs to be returned to the USB host.
 func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
 	cid, err := peekChannelID(data)
 	if err != nil {
 		return nil, err
@@ -90,7 +95,7 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 	if !ok {
 		t, err = NewTransaction(data)
 		if err != nil {
-			return nil, fmt.Errorf("create new transaction for channel %s: %w", cid, err)
+			return [][]byte{ctaphidErrorForCID(cid, ErrInvalidLen)}, nil
 		}
 
 		if !commands.Has(t.Command) {
@@ -101,11 +106,22 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 
 		a.l.Debugw("new transaction", "tx", t.String())
 	} else {
-		if err := t.Continue(data); err != nil {
+		// INIT is also the channel resynchronization mechanism.  It must be
+		// accepted while a previous transaction is incomplete.
+		if len(data) == MaxPacketSize && data[4] == byte(CommandInit) {
+			newTx, newErr := NewTransaction(data)
+			if newErr != nil {
+				a.transactions.Delete(cid)
+				return [][]byte{ctaphidErrorForCID(cid, ErrInvalidLen)}, nil
+			}
+			t = newTx
+			a.transactions.Store(cid, t)
+		} else if err := t.Continue(data); err != nil {
 			a.transactions.Delete(cid)
-			return nil, fmt.Errorf("continue transaction for channel %s: %w", cid, err)
+			return [][]byte{ctaphidErrorForCID(cid, packetErrorCode(err))}, nil
+		} else {
+			a.l.Debugw("processed continuation packet", "tx", t.String())
 		}
-		a.l.Debugw("processed continuation packet", "tx", t.String())
 	}
 
 	if !t.Closed() {
@@ -123,23 +139,32 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 		switch t.Command {
 		case CommandInit:
 			resp, err = handleInit(t, &a.transactions, rand.Read)
+			if isFramedError(resp) {
+				return resp, err
+			}
 		case CommandPing:
 			resp = t.Data()
 		case CommandCancel:
-			// TODO: maybe we need to do something else?
-			a.transactions.Delete(t.channelID)
+			// CTAPHID_CANCEL has no response.
+			return nil, nil
 		case CommandCBOR:
 			resp, err = a.handler(t.Data())
 			if err != nil {
-				protoError, ok := errors.AsType[Error](err)
-				if ok {
-					resp = ctaphidError(t, protoError.Byte)
+				var protoError Error
+				if errors.As(err, &protoError) {
 					if protoError.Err != nil {
-						a.l.Errorw("process cbor", "error", protoError.Err) // TODO: make this better, log from caller?
+						a.l.Errorw("process cbor", "error", protoError.Err)
 					}
+					// CTAP errors are carried as the one-byte payload of a
+					// CTAPHID_CBOR response, not as a nested HID report.
+					resp = []byte{protoError.Byte}
 				} else {
-					return nil, fmt.Errorf("user handler error: %w", err)
+					// Internal handler failures must still produce a bounded
+					// protocol response so the host cannot wait forever.
+					a.l.Errorw("process cbor", "error", err)
+					resp = []byte{ErrOther}
 				}
+				return resp, nil
 			}
 
 			resp = append([]byte{ErrSuccess}, resp...)
@@ -149,33 +174,51 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 
 		return resp, err
 	}()
+	if isFramedError(fullResp) {
+		return [][]byte{fullResp}, nil
+	}
+	if err != nil {
+		a.l.Errorw("process command", "error", err)
+		return [][]byte{ctaphidError(t, ErrOther)}, nil
+	}
 
 	r, err := formatResponse(t, fullResp)
 	if err != nil {
-		// always respond with the formatted response bytes,
-		// maybe an handler had an application-level error.
-		return r, fmt.Errorf("format response: %w", err)
+		a.l.Errorw("format response", "error", err)
+		return [][]byte{ctaphidError(t, ErrOther)}, nil
 	}
 
 	return r, nil
 }
 
 func ctaphidError(t *Transaction, code byte) []byte {
-	r, err := formatResponse(&Transaction{
-		channelID: t.channelID,
-		Command:   CommandError,
-		data:      []byte{code},
-	}, []byte{code})
-	if err != nil {
-		panic(fmt.Errorf("formatting invalid ctaphid error: %w", err))
-	}
+	return ctaphidErrorForCID(t.channelID, code)
+}
 
-	return r[0]
+func ctaphidErrorForCID(cid channelID, code byte) []byte {
+	packet := make([]byte, MaxPacketSize)
+	copy(packet[:4], cid[:])
+	packet[4] = byte(CommandError)
+	packet[6] = 1
+	packet[7] = code
+	return packet
+}
+
+func isFramedError(data []byte) bool {
+	return len(data) == MaxPacketSize && data[4] == byte(CommandError)
+}
+
+func packetErrorCode(err error) byte {
+	var packetErr packetError
+	if errors.As(err, &packetErr) {
+		return packetErr.code
+	}
+	return ErrOther
 }
 
 func formatResponse(t *Transaction, data []byte) ([][]byte, error) {
-	if len(data) == 0 {
-		return nil, nil // some commands require no data in response, at all
+	if len(data) > MaxMessageSize {
+		return nil, fmt.Errorf("response is %d bytes, maximum is %d", len(data), MaxMessageSize)
 	}
 
 	var ret [][]byte
@@ -196,12 +239,32 @@ func formatResponse(t *Transaction, data []byte) ([][]byte, error) {
 			// no more data to read
 			break
 		}
+		if err != nil {
+			return nil, fmt.Errorf("format continuation packet: %w", err)
+		}
 
 		ret = append(ret, cont)
 		seq = nextSeq
 	}
 
 	return checkLenghts(ret), nil
+}
+
+// EncodeMessage fragments a CTAPHID message into fixed-size HID reports.
+// The command must be a CTAPHID command and data is padded with zeroes to the
+// report size. The returned reports are suitable for writing to a HID device.
+func EncodeMessage(cid [4]byte, command Command, data []byte) ([][]byte, error) {
+	if !isCommand(command) {
+		return nil, fmt.Errorf("invalid CTAPHID command 0x%02x", byte(command))
+	}
+	if len(data) > MaxMessageSize {
+		return nil, fmt.Errorf("message is %d bytes, maximum is %d", len(data), MaxMessageSize)
+	}
+
+	return formatResponse(&Transaction{
+		channelID: channelID(cid),
+		Command:   command,
+	}, data)
 }
 
 func checkLenghts(packets [][]byte) [][]byte {
@@ -220,8 +283,12 @@ func mkInitPacket(t *Transaction, totalSz uint16, r io.Reader) ([]byte, error) {
 		data [InitPacketSize]byte
 	)
 
-	if _, err := r.Read(data[:]); err != nil {
+	n, err := r.Read(data[:])
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
+	}
+	if n < 0 || n > len(data) {
+		return nil, fmt.Errorf("invalid initial response read count %d", n)
 	}
 
 	_, _ = ret.Write(t.channelID[:])
@@ -242,8 +309,18 @@ func mkContPacket(t *Transaction, seq byte, r io.Reader) (packet []byte, nextSeq
 		data [ContPacketSize]byte
 	)
 
-	if _, err := r.Read(data[:]); err != nil {
+	n, err := r.Read(data[:])
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
+	}
+	if n == 0 && errors.Is(err, io.EOF) {
+		return nil, 0, io.EOF
+	}
+	if n == 0 && err == nil {
+		return nil, 0, io.ErrNoProgress
+	}
+	if n < 0 || n > len(data) {
+		return nil, 0, fmt.Errorf("invalid continuation response read count %d", n)
 	}
 
 	_, _ = ret.Write(t.channelID[:])

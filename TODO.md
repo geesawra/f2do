@@ -24,7 +24,7 @@ when the implementation and relevant tests exist.
 
 ## `f2e2do` unattended testbed — prerequisite
 
-- [ ] Add `cmd/f2e2do` as an unattended relying-party and platform-client
+- [x] Add `cmd/f2e2do` as an unattended relying-party and platform-client
   program using the proposed Go passkey package.
 - [ ] Drive registration and login over the host-side HID device, including
   client-data construction, PIN authorization, CTAP2 requests, and WebAuthn

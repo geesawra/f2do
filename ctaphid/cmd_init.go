@@ -2,6 +2,7 @@ package ctaphid
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 
 	"github.com/geesawra/f2do/lib/tmap"
@@ -12,7 +13,10 @@ var channelZero = channelID{
 }
 
 func handleInit(t *Transaction, transactions *tmap.Map[channelID, *Transaction], randFunc func(b []byte) (n int, err error)) (resp []byte, err error) {
-	nonce := t.Data()[:8]
+	if len(t.Data()) != 8 {
+		return ctaphidError(t, ErrInvalidLen), nil
+	}
+	nonce := t.Data()
 
 	// This command has two functions.
 
@@ -26,12 +30,27 @@ func handleInit(t *Transaction, transactions *tmap.Map[channelID, *Transaction],
 			that for subsequent transactions.
 		*/
 
-		var nc channelID
-		if _, err := randFunc(nc[:]); err != nil {
-			return ctaphidError(t, ErrOther), fmt.Errorf("read new channel ID entropy: %w", err)
-		}
+		for attempt := 0; attempt < 128; attempt++ {
+			var nc channelID
+			n, err := randFunc(nc[:])
+			if err != nil {
+				return ctaphidError(t, ErrOther), fmt.Errorf("read new channel ID entropy: %w", err)
+			}
+			if n != len(nc) {
+				return ctaphidError(t, ErrOther), fmt.Errorf("read new channel ID entropy: got %d bytes, want %d", n, len(nc))
+			}
+			if nc == (channelID{}) || nc == channelZero {
+				continue
+			}
+			if transactions != nil {
+				if _, exists := transactions.Load(nc); exists {
+					continue
+				}
+			}
 
-		return mkCmdInitPacket(nonce, nc), nil
+			return mkCmdInitPacket(nonce, nc), nil
+		}
+		return ctaphidError(t, ErrOther), errors.New("unable to allocate a unique CTAPHID channel ID")
 	}
 
 	/*
@@ -40,13 +59,18 @@ func handleInit(t *Transaction, transactions *tmap.Map[channelID, *Transaction],
 		The device then responds with the CID of the channel it received the INIT on, using that channel.
 	*/
 
+	if transactions == nil {
+		return ctaphidError(t, ErrInvalidChannel), nil
+	}
 	oldTx, ok := transactions.Load(t.channelID)
 	if !ok {
 		return ctaphidError(t, ErrInvalidChannel), nil
 	}
 
-	oldTx.Reset()
-	transactions.Store(t.channelID, oldTx)
+	if oldTx != t {
+		oldTx.Reset()
+		transactions.Store(t.channelID, oldTx)
+	}
 
 	return mkCmdInitPacket(nonce, t.channelID), nil
 }

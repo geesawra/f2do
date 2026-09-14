@@ -122,6 +122,7 @@
               pkgs.git
               pkgs.just
               pkgs.golangci-lint
+              pkgs.gotools
               tools.tamago
               tools.tamago-go
             ];

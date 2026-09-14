@@ -9,24 +9,33 @@ func _() {
 	// Re-run the stringer command to generate them again.
 	var x [1]struct{}
 	_ = x[CommandMakeCredential-1]
+	_ = x[CommandGetAssertion-2]
 	_ = x[CommandGetInfo-4]
+	_ = x[CommandClientPIN-6]
 	_ = x[CommandReset-7]
 }
 
 const (
-	_Command_name_0 = "CommandMakeCredential"
+	_Command_name_0 = "CommandMakeCredentialCommandGetAssertion"
 	_Command_name_1 = "CommandGetInfo"
-	_Command_name_2 = "CommandReset"
+	_Command_name_2 = "CommandClientPINCommandReset"
+)
+
+var (
+	_Command_index_0 = [...]uint8{0, 21, 40}
+	_Command_index_2 = [...]uint8{0, 16, 28}
 )
 
 func (i Command) String() string {
 	switch {
-	case i == 1:
-		return _Command_name_0
+	case 1 <= i && i <= 2:
+		i -= 1
+		return _Command_name_0[_Command_index_0[i]:_Command_index_0[i+1]]
 	case i == 4:
 		return _Command_name_1
-	case i == 7:
-		return _Command_name_2
+	case 6 <= i && i <= 7:
+		i -= 6
+		return _Command_name_2[_Command_index_2[i]:_Command_index_2[i+1]]
 	default:
 		return "Command(" + strconv.FormatInt(int64(i), 10) + ")"
 	}

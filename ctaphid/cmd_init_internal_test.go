@@ -16,6 +16,17 @@ func staticRand(b []byte) (n int, err error) {
 var staticChan = channelID{0x01, 0x02, 0x03, 0x04}
 
 func TestHandleInit(t *testing.T) {
+	t.Run("invalid nonce length", func(t *testing.T) {
+		tx := Transaction{
+			channelID: channelZero,
+			data:      []byte{1, 2, 3},
+			Command:   CommandInit,
+		}
+
+		resp := Do(handleInit(&tx, nil, staticRand))(t)
+		Is(ErrInvalidLen, resp[7], t)
+	})
+
 	t.Run("broadcast channel", func(t *testing.T) {
 		nonce := bytes.Repeat([]byte{0x42}, 8)
 		tx := Transaction{
@@ -24,7 +35,7 @@ func TestHandleInit(t *testing.T) {
 			Command:   CommandInit,
 		}
 
-		resp := Do(handleInit(tx, nil, staticRand))(t)
+		resp := Do(handleInit(&tx, nil, staticRand))(t)
 		cid := resp[8:12]
 
 		Is(resp[:8], nonce, t)
@@ -47,15 +58,15 @@ func TestHandleInit(t *testing.T) {
 			Command:   CommandInit,
 		}
 
-		resp := Do(handleInit(tx, &tmap.Map[channelID, Transaction]{}, staticRand))(t)
+		resp := Do(handleInit(&tx, &tmap.Map[channelID, *Transaction]{}, staticRand))(t)
 
 		Is(ErrInvalidChannel, resp[7], t)
 	})
 
 	t.Run("existing channel", func(t *testing.T) {
-		txs := tmap.New[channelID, Transaction]()
+		txs := tmap.New[channelID, *Transaction]()
 		ch := channelID{0x01, 0x01, 0x01, 0x01}
-		txs.Store(ch, Transaction{
+		txs.Store(ch, &Transaction{
 			channelID: ch,
 			data:      []byte{1},
 		})
@@ -67,7 +78,7 @@ func TestHandleInit(t *testing.T) {
 			data:      nonce,
 		}
 
-		resp := Do(handleInit(tx, txs, staticRand))(t)
+		resp := Do(handleInit(&tx, txs, staticRand))(t)
 		cid := resp[8:12]
 
 		Is(resp[:8], nonce, t)

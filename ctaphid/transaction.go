@@ -13,17 +13,30 @@ const (
 	MaxPacketSize  = 64
 	InitPacketSize = MaxPacketSize - 7
 	ContPacketSize = MaxPacketSize - 5
+	// MaxMessageSize is the largest message representable by the 7-bit
+	// continuation sequence number in the current HID report format.
+	MaxMessageSize = InitPacketSize + 128*ContPacketSize
 )
 
 // ErrNoMoreData is returned when a transaction cannot hold any more data, as it
 // has reached the maximum amount.
 var ErrNoMoreData = errors.New("no more data can be stored in this transaction")
 
+type packetError struct {
+	code byte
+	err  error
+}
+
+func (e packetError) Error() string { return e.err.Error() }
+
+func (e packetError) Unwrap() error { return e.err }
+
 type Transaction struct {
 	channelID           channelID
 	data                []byte
 	payloadLen          uint16
 	lastSequence        byte
+	nextSequence        byte
 	expectedMaxSequence byte
 	closed              bool
 
@@ -49,6 +62,9 @@ func NewTransaction(data []byte) (s *Transaction, err error) {
 	s.payloadLen = ip.PayloadLength
 	s.channelID = ip.ChannelID
 	s.Command = ip.Command
+	if int(s.payloadLen) > MaxMessageSize {
+		return nil, fmt.Errorf("payload length %d exceeds maximum message size %d", s.payloadLen, MaxMessageSize)
+	}
 
 	if s.payloadLen <= InitPacketSize {
 		s.data = s.data[:s.payloadLen]
@@ -58,7 +74,11 @@ func NewTransaction(data []byte) (s *Transaction, err error) {
 		s.closed = true
 	}
 
-	s.expectedMaxSequence = byte((s.payloadLen - InitPacketSize) / ContPacketSize)
+	if s.payloadLen > InitPacketSize {
+		// Store the final sequence number, not the number of continuation
+		// packets.  The maximum payload uses sequence numbers 0..127.
+		s.expectedMaxSequence = byte((int(s.payloadLen) - InitPacketSize - 1) / ContPacketSize)
+	}
 
 	return s, nil
 }
@@ -69,6 +89,8 @@ func (s *Transaction) Reset() {
 	s.data = []byte{}
 	s.payloadLen = 0
 	s.lastSequence = 0
+	s.nextSequence = 0
+	s.expectedMaxSequence = 0
 	s.closed = false
 	s.Command = 0
 }
@@ -93,15 +115,21 @@ func (s *Transaction) Continue(data []byte) error {
 
 	cp, err := parseContPacket(r)
 	if err != nil {
-		return fmt.Errorf("continue transaction: %w", err)
+		return packetError{code: ErrInvalidLen, err: fmt.Errorf("continue transaction: %w", err)}
 	}
 
-	if (cp.SequenceNumber-s.lastSequence) != 1 && s.lastSequence != 0 && cp.SequenceNumber != 0 {
-		return fmt.Errorf("mismatched sequence number: expected %d, found %d", s.lastSequence+1, cp.SequenceNumber)
+	if cp.SequenceNumber != s.nextSequence {
+		return packetError{
+			code: ErrInvalidSeq,
+			err:  fmt.Errorf("mismatched sequence number: expected %d, found %d", s.nextSequence, cp.SequenceNumber),
+		}
 	}
 
 	if cp.ChannelID != s.channelID {
-		return fmt.Errorf("mismatched channel ID: expected %s, found %s", s.channelID, cp.ChannelID)
+		return packetError{
+			code: ErrInvalidChannel,
+			err:  fmt.Errorf("mismatched channel ID: expected %s, found %s", s.channelID, cp.ChannelID),
+		}
 	}
 
 	if cp.SequenceNumber == s.expectedMaxSequence {
@@ -110,6 +138,8 @@ func (s *Transaction) Continue(data []byte) error {
 	} else {
 		s.data = append(s.data, cp.Data[:]...)
 	}
+	s.lastSequence = cp.SequenceNumber
+	s.nextSequence++
 
 	if len(s.data) == int(s.payloadLen) {
 		s.closed = true

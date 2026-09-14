@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	aaguid   = cbor.ByteString("6044105d-0113-4deb-9702-8e8fe41ef9e0")
-	versions = []string{"FIDO_2_0", "FIDO_2_1"}
+	aaguid   = cbor.ByteString(string([]byte{0x60, 0x44, 0x10, 0x5d, 0x01, 0x13, 0x4d, 0xeb, 0x97, 0x02, 0x8e, 0x8f, 0xe4, 0x1e, 0xf9, 0xe0}))
+	versions = []string{"FIDO_2_1"}
 )
 
 type getInfoResp struct {
@@ -17,7 +17,7 @@ type getInfoResp struct {
 	AAGUID     cbor.ByteString `cbor:"3,keyasint"`
 	Transports []string        `cbor:"9,keyasint"`
 	Options    map[string]bool `cbor:"4,keyasint"`
-	Extensions []string        `cbor:"2,keyasint"`
+	Extensions []string        `cbor:"2,keyasint,omitempty"`
 }
 
 func getInfo() ([]byte, error) {
@@ -34,11 +34,12 @@ func getInfo() ([]byte, error) {
 		Versions:   versions,
 		AAGUID:     aaguid,
 		Transports: []string{"usb"},
-		Extensions: []string{"hmac-secret"},
+		Extensions: nil,
 		Options: map[string]bool{
-			"rk":        true,
-			"clientPin": false, // should return true if pin is set!
-			"credMgmt":  true,
+			"rk": true,
+			// PIN state is not implemented by this authenticator yet.  Keep
+			// the option accurate instead of advertising a usable PIN flow.
+			"clientPin": false,
 		},
 	}); err != nil {
 		return nil, fmt.Errorf("encode getInfoResp: %w", err)
