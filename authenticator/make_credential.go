@@ -374,37 +374,42 @@ func decodeMakeCredentialOptions(raw cbor.RawMessage, present, pinUvAuthPresent 
 }
 
 func decodeCredentialDescriptors(raw cbor.RawMessage, present bool) ([]credentialDescriptor, error) {
+	return decodeCredentialDescriptorsForField(raw, present, "excludeList")
+}
+
+func decodeCredentialDescriptorsForField(raw cbor.RawMessage, present bool, field string) ([]credentialDescriptor, error) {
 	if !present {
 		return nil, nil
 	}
 	if !hasCBORMajorType(raw, 4) {
-		return nil, makeCredentialUnexpectedType("excludeList", raw)
+		return nil, makeCredentialUnexpectedType(field, raw)
 	}
 	var values []cbor.RawMessage
 	if err := cbor.Unmarshal(raw, &values); err != nil {
-		return nil, makeCredentialUnexpectedType("excludeList", raw)
+		return nil, makeCredentialUnexpectedType(field, raw)
 	}
 	descriptors := make([]credentialDescriptor, 0, len(values))
 	for index, value := range values {
-		fields, err := makeCredentialStringMap(value, fmt.Sprintf("excludeList[%d]", index))
+		descriptorField := fmt.Sprintf("%s[%d]", field, index)
+		fields, err := makeCredentialStringMap(value, descriptorField)
 		if err != nil {
 			return nil, err
 		}
 		typeRaw, typeOK := fields["type"]
 		idRaw, idOK := fields["id"]
 		if !typeOK || !idOK {
-			return nil, makeCredentialError(statusCBORUnexpectedType, fmt.Errorf("excludeList[%d] is missing type or id", index))
+			return nil, makeCredentialError(statusCBORUnexpectedType, fmt.Errorf("%s is missing type or id", descriptorField))
 		}
-		credentialType, err := makeCredentialString(typeRaw, fmt.Sprintf("excludeList[%d].type", index))
+		credentialType, err := makeCredentialString(typeRaw, descriptorField+".type")
 		if err != nil {
 			return nil, err
 		}
-		id, err := makeCredentialBytes(idRaw, fmt.Sprintf("excludeList[%d].id", index))
+		id, err := makeCredentialBytes(idRaw, descriptorField+".id")
 		if err != nil {
 			return nil, err
 		}
 		if transportsRaw, ok := fields["transports"]; ok {
-			if err := validateTransports(transportsRaw, index); err != nil {
+			if err := validateTransports(transportsRaw, descriptorField); err != nil {
 				return nil, err
 			}
 		}
@@ -413,16 +418,16 @@ func decodeCredentialDescriptors(raw cbor.RawMessage, present bool) ([]credentia
 	return descriptors, nil
 }
 
-func validateTransports(raw cbor.RawMessage, descriptorIndex int) error {
+func validateTransports(raw cbor.RawMessage, descriptorField string) error {
 	if !hasCBORMajorType(raw, 4) {
-		return makeCredentialUnexpectedType(fmt.Sprintf("excludeList[%d].transports", descriptorIndex), raw)
+		return makeCredentialUnexpectedType(descriptorField+".transports", raw)
 	}
 	var transports []cbor.RawMessage
 	if err := cbor.Unmarshal(raw, &transports); err != nil {
-		return makeCredentialUnexpectedType(fmt.Sprintf("excludeList[%d].transports", descriptorIndex), raw)
+		return makeCredentialUnexpectedType(descriptorField+".transports", raw)
 	}
 	for index, transport := range transports {
-		if _, err := makeCredentialString(transport, fmt.Sprintf("excludeList[%d].transports[%d]", descriptorIndex, index)); err != nil {
+		if _, err := makeCredentialString(transport, fmt.Sprintf("%s.transports[%d]", descriptorField, index)); err != nil {
 			return err
 		}
 	}

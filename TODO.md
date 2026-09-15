@@ -26,7 +26,7 @@ when the implementation and relevant tests exist.
 
 - [x] Add `cmd/f2e2do` as an unattended relying-party and platform-client
   program using the proposed Go passkey package.
-- [ ] Drive registration and login over the host-side HID device, including
+- [x] Drive registration and login over the host-side HID device, including
   client-data construction, PIN authorization, CTAP2 requests, and WebAuthn
   response verification.
 - [ ] Use `f2e2do` as the primary tool for steering CTAP2.1 implementation and
@@ -63,9 +63,9 @@ when the implementation and relevant tests exist.
 
 ### 5. Implement passkey authentication — `authenticatorGetAssertion` (`0x02`)
 
-- [ ] Implement `authenticatorGetAssertion` with RP lookup, PIN
+- [x] Implement `authenticatorGetAssertion` with RP lookup, PIN
   authorization, signing, flags, and counters.
-- [ ] Keep `authenticatorGetNextAssertion` post-MVP by ensuring the MVP does
+- [x] Keep `authenticatorGetNextAssertion` post-MVP by ensuring the MVP does
   not return `numberOfCredentials`.
 
 ### 6. Implement reset and state clearing — `authenticatorReset` (`0x07`)

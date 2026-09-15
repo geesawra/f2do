@@ -24,8 +24,8 @@ type credentialPublicKey struct {
 }
 
 // TestCeremonyProgressionThroughCTAPHID is the cumulative vertical slice for
-// f2e2do. Extend this same stateful ceremony with login, reset, and later CTAP
-// steps as those commands are implemented.
+// f2e2do. Extend this same stateful ceremony with reset and later CTAP steps as
+// those commands are implemented.
 func TestCeremonyProgressionThroughCTAPHID(t *testing.T) {
 	store := safe.NewMemory()
 	a, err := authenticator.New(store, nil)
@@ -123,6 +123,35 @@ func TestCeremonyProgressionThroughCTAPHID(t *testing.T) {
 	wantY := encodedPublicKey[33:]
 	if key.KTY != 2 || key.Alg != -7 || key.Crv != 1 || !bytes.Equal(key.X, wantX) || !bytes.Equal(key.Y, wantY) {
 		t.Fatalf("registration COSE key = %+v, stored key = (%x, %x)", key, wantX, wantY)
+	}
+
+	// MakeCredential consumes the protocol-two token permissions after user
+	// presence, so the login half of the ceremony starts with a fresh token.
+	if _, err := runner.pinAuth.tokenForPIN(runner.pinValue, runner.rpID); err != nil {
+		t.Fatalf("refresh PIN/UV token: %v", err)
+	}
+	loginRequest, loginOptionsJSON, err := runner.rp.NewLogin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginOptions, err := parseRequestOptions(loginOptionsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginCredential, err := runner.login(loginOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginResponse, err := passkey.ParseResponse(loginCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runner.rp.Login(loginResponse, loginRequest, []string{passkeyRecord})
+	if err != nil {
+		t.Fatalf("verify login: %v", err)
+	}
+	if result.Matched != 0 || !result.UserVerified {
+		t.Fatalf("login result = %+v, want matched credential 0 with user verification", result)
 	}
 }
 

@@ -57,6 +57,8 @@ func (a *Authenticator) Process(data []byte) (resp []byte, err error) {
 	switch c {
 	case CommandMakeCredential:
 		return a.makeCredential(data)
+	case CommandGetAssertion:
+		return a.getAssertion(data)
 	case CommandGetInfo:
 		return a.getInfo()
 	case CommandClientPIN:

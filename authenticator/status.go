@@ -10,6 +10,7 @@ const (
 	statusKeyStoreFull           byte = 0x28
 	statusUnsupportedOption      byte = 0x2b
 	statusInvalidOption          byte = 0x2c
+	statusNoCredentials          byte = 0x2e
 	statusPINInvalid             byte = 0x31
 	statusPINBlocked             byte = 0x32
 	statusPINAuthInvalid         byte = 0x33
