@@ -4,12 +4,108 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
+	"io"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/geesawra/f2do/authenticator"
+	"github.com/geesawra/f2do/ctaphid"
+	"github.com/geesawra/f2do/safe"
 )
+
+func TestPINClientAgainstAuthenticatorThroughCTAPHID(t *testing.T) {
+	store := safe.NewMemory()
+	a, err := authenticator.New(store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arbitrator, err := ctaphid.NewArbitrator(a.Process)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := newHIDClient(&authenticatorHIDLoopback{arbitrator: arbitrator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctap := &ctapClient{hid: hid}
+	pin := newPINClient(ctap)
+
+	before, err := ctap.getInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Options["clientPin"] {
+		t.Fatal("GetInfo reported a configured PIN before setPIN")
+	}
+	if !before.Options["pinUvAuthToken"] || before.MinPINLength != 4 {
+		t.Fatalf("GetInfo PIN capabilities = %+v", before)
+	}
+	retries, err := pin.getRetries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retries != safe.DefaultPINRetries {
+		t.Fatalf("PIN retries = %d, want %d", retries, safe.DefaultPINRetries)
+	}
+
+	if err := pin.setPIN("1234"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ctap.getInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.Options["clientPin"] {
+		t.Fatal("GetInfo did not report the configured PIN")
+	}
+
+	token, err := pin.tokenForPIN("1234", "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(token) != sha256.Size {
+		t.Fatalf("PIN/UV token length = %d, want %d", len(token), sha256.Size)
+	}
+	clientDataHash := sha256.Sum256([]byte("f2e2do ClientPIN integration"))
+	pinUvAuthParam, err := pin.authenticateClientDataHash(clientDataHash[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AuthorizePINToken(clientDataHash[:], pinUvAuthParam, safe.PermissionMakeCredential, "example.com", false); err != nil {
+		t.Fatalf("authorize f2e2do token: %v", err)
+	}
+	if err := store.AuthorizePINToken(clientDataHash[:], pinUvAuthParam, safe.PermissionMakeCredential, "other.example", false); !errors.Is(err, safe.ErrTokenRPBinding) {
+		t.Fatalf("authorize token for another RP: %v, want ErrTokenRPBinding", err)
+	}
+}
+
+type authenticatorHIDLoopback struct {
+	arbitrator *ctaphid.Arbitrator
+	responses  bytes.Buffer
+}
+
+func (l *authenticatorHIDLoopback) Write(packet []byte) (int, error) {
+	responses, err := l.arbitrator.Process(append([]byte(nil), packet...))
+	if err != nil {
+		return 0, err
+	}
+	for _, response := range responses {
+		if _, err := l.responses.Write(response); err != nil {
+			return 0, err
+		}
+	}
+	return len(packet), nil
+}
+
+func (l *authenticatorHIDLoopback) Read(p []byte) (int, error) {
+	if l.responses.Len() == 0 {
+		return 0, io.EOF
+	}
+	return l.responses.Read(p)
+}
 
 func TestPINClientEncryptionRoundTrip(t *testing.T) {
 	client := &pinClient{shared: bytes.Repeat([]byte{0x42}, 64)}
@@ -50,15 +146,6 @@ func TestPINClientAuthentication(t *testing.T) {
 	_, _ = h.Write(message)
 	if !hmac.Equal(got, h.Sum(nil)) {
 		t.Fatal("PIN token authentication mismatch")
-	}
-}
-
-func TestPINClientHelpers(t *testing.T) {
-	if got := leftPad32([]byte{1, 2, 3}); !bytes.Equal(got, append(bytes.Repeat([]byte{0}, 29), 1, 2, 3)) {
-		t.Fatalf("leftPad32 = %x", got)
-	}
-	if got := bytesToInt([]byte{1, 2, 3}).String(); got != "66051" {
-		t.Fatalf("bytesToInt = %s, want 66051", got)
 	}
 }
 

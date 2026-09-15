@@ -37,9 +37,10 @@ type authenticatorInfo struct {
 	Extensions         []string        `cbor:"2,keyasint"`
 	AAGUID             []byte          `cbor:"3,keyasint"`
 	Options            map[string]bool `cbor:"4,keyasint"`
-	PinUvAuthProtocols []uint8         `cbor:"5,keyasint"`
-	MaxMsgSize         uint64          `cbor:"6,keyasint"`
+	MaxMsgSize         uint64          `cbor:"5,keyasint"`
+	PinUvAuthProtocols []uint8         `cbor:"6,keyasint"`
 	Transports         []string        `cbor:"9,keyasint"`
+	MinPINLength       uint8           `cbor:"13,keyasint"`
 }
 
 type relyingPartyEntity struct {

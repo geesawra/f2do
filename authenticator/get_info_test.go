@@ -8,7 +8,12 @@ import (
 )
 
 func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
-	data, err := getInfo()
+	store := safe.NewMemory()
+	a, err := New(store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := a.getInfo()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +34,35 @@ func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 	if len(response.PinUvAuthProtocols) != 1 || response.PinUvAuthProtocols[0] != 2 {
 		t.Fatalf("PIN/UV auth protocols = %v, want [2]", response.PinUvAuthProtocols)
 	}
-	if !response.Options["rk"] || response.Options["clientPin"] {
-		t.Fatalf("options = %v, want rk=true and clientPin=false", response.Options)
+	if !response.Options["rk"] || response.Options["clientPin"] || !response.Options["pinUvAuthToken"] {
+		t.Fatalf("options = %v, want rk and pinUvAuthToken true and clientPin false", response.Options)
+	}
+	if response.MinPINLength != minimumPINLength {
+		t.Fatalf("minimum PIN length = %d, want %d", response.MinPINLength, minimumPINLength)
+	}
+	var wire map[uint64]cbor.RawMessage
+	if err := cbor.Unmarshal(data, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := wire[6]; !ok {
+		t.Fatal("GetInfo omitted pinUvAuthProtocols wire key 6")
+	}
+	if _, ok := wire[13]; !ok {
+		t.Fatal("GetInfo omitted minPINLength wire key 13")
+	}
+
+	if err := store.SetPIN([]byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	data, err = a.getInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cbor.Unmarshal(data, &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.Options["clientPin"] {
+		t.Fatal("clientPin did not become true after PIN setup")
 	}
 }
 

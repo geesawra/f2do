@@ -16,12 +16,18 @@ type getInfoResp struct {
 	Versions           []string        `cbor:"1,keyasint"`
 	AAGUID             cbor.ByteString `cbor:"3,keyasint"`
 	Options            map[string]bool `cbor:"4,keyasint"`
-	PinUvAuthProtocols []uint8         `cbor:"5,keyasint"`
+	PinUvAuthProtocols []uint8         `cbor:"6,keyasint"`
 	Transports         []string        `cbor:"9,keyasint"`
+	MinPINLength       uint8           `cbor:"13,keyasint"`
 	Extensions         []string        `cbor:"2,keyasint,omitempty"`
 }
 
-func getInfo() ([]byte, error) {
+func (a *Authenticator) getInfo() ([]byte, error) {
+	pinStatus, err := a.store.PINState()
+	if err != nil {
+		return nil, fmt.Errorf("read PIN state: %w", err)
+	}
+
 	em, err := cbor.CTAP2EncOptions().EncMode()
 	if err != nil {
 		panic(fmt.Errorf("ctap2 cbor encoder creation: %w", err))
@@ -35,11 +41,13 @@ func getInfo() ([]byte, error) {
 		Versions: versions,
 		AAGUID:   aaguid,
 		Options: map[string]bool{
-			"rk":        true,
-			"clientPin": false,
+			"rk":             true,
+			"clientPin":      pinStatus.Set,
+			"pinUvAuthToken": true,
 		},
 		PinUvAuthProtocols: []uint8{2},
 		Transports:         []string{"usb"},
+		MinPINLength:       minimumPINLength,
 	}); err != nil {
 		return nil, fmt.Errorf("encode getInfoResp: %w", err)
 	}

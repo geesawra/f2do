@@ -3,6 +3,7 @@ package safe
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
 	"sync"
@@ -92,11 +93,11 @@ func TestMemoryPINAuthenticationAndAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := m.AuthenticatePIN([]byte("short"), PermissionMakeCredential, "example.com"); !errors.Is(err, ErrInvalidPINHash) {
-		t.Fatalf("short PIN hash error = %v, want ErrInvalidPINHash", err)
+	if _, err := m.AuthenticatePIN([]byte("short"), PermissionMakeCredential, "example.com"); !errors.Is(err, ErrWrongPIN) {
+		t.Fatalf("short PIN hash error = %v, want ErrWrongPIN", err)
 	}
-	if _, err := m.AuthenticatePIN(pinHash("1234"), 0, "example.com"); !errors.Is(err, ErrTokenPermission) {
-		t.Fatalf("zero permissions error = %v, want ErrTokenPermission", err)
+	if token, err := m.AuthenticatePIN(pinHash("1234"), 0, ""); err != nil || len(token) != tokenSize {
+		t.Fatalf("zero normalized permissions token = %x, %v", token, err)
 	}
 	if _, err := m.AuthenticatePIN(pinHash("1234"), TokenPermission(0x80), "example.com"); !errors.Is(err, ErrTokenPermission) {
 		t.Fatalf("unknown permissions error = %v, want ErrTokenPermission", err)
@@ -123,20 +124,24 @@ func TestMemoryPINAuthenticationAndAuthorization(t *testing.T) {
 		t.Fatalf("retries after correct PIN = %d, want %d", status.Retries, DefaultPINRetries)
 	}
 
-	if err := m.UsePINToken(token, PermissionMakeCredential, "example.com"); err != nil {
+	message := []byte("client data hash")
+	if err := m.AuthorizePINToken(message, tokenAuthentication(token, message), PermissionMakeCredential, "example.com", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UsePINToken(token, PermissionGetAssertion, "example.com"); !errors.Is(err, ErrTokenPermission) {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(token, message), PermissionGetAssertion, "example.com", false); !errors.Is(err, ErrTokenPermission) {
 		t.Fatalf("unauthorized permission error = %v, want ErrTokenPermission", err)
 	}
-	if err := m.UsePINToken(token, PermissionMakeCredential, "other.example"); !errors.Is(err, ErrTokenRPBinding) {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(token, message), PermissionMakeCredential, "other.example", false); !errors.Is(err, ErrTokenRPBinding) {
 		t.Fatalf("wrong RP error = %v, want ErrTokenRPBinding", err)
 	}
-	if err := m.UsePINToken(token, 0, "example.com"); !errors.Is(err, ErrTokenPermission) {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(token, message), 0, "example.com", false); !errors.Is(err, ErrTokenPermission) {
 		t.Fatalf("zero use permission error = %v, want ErrTokenPermission", err)
 	}
-	if err := m.UsePINToken(bytes.Repeat([]byte{0xff}, tokenSize), PermissionMakeCredential, "example.com"); !errors.Is(err, ErrTokenInvalid) {
-		t.Fatalf("unknown token error = %v, want ErrTokenInvalid", err)
+	if err := m.AuthorizePINToken(message, bytes.Repeat([]byte{0xff}, sha256.Size), PermissionMakeCredential, "example.com", false); !errors.Is(err, ErrTokenInvalid) {
+		t.Fatalf("invalid token authentication error = %v, want ErrTokenInvalid", err)
+	}
+	if err := m.AuthorizePINToken(message, bytes.Repeat([]byte{0xff}, sha256.Size), 0, "other.example", false); !errors.Is(err, ErrTokenInvalid) {
+		t.Fatalf("invalid authentication with invalid authorization context = %v, want ErrTokenInvalid", err)
 	}
 }
 
@@ -153,14 +158,19 @@ func TestMemoryPINTokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	oldStoredToken := m.token.value
 	newToken, err := m.AuthenticatePIN(pinHash("1234"), PermissionMakeCredential, "example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UsePINToken(oldToken, PermissionMakeCredential, "example.com"); !errors.Is(err, ErrTokenInvalid) {
+	if !bytes.Equal(oldStoredToken, make([]byte, tokenSize)) {
+		t.Fatal("replaced token material was not zeroed")
+	}
+	message := []byte("client data hash")
+	if err := m.AuthorizePINToken(message, tokenAuthentication(oldToken, message), PermissionMakeCredential, "example.com", false); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("replaced token error = %v, want ErrTokenInvalid", err)
 	}
-	if err := m.UsePINToken(newToken, PermissionMakeCredential, "example.com"); err != nil {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(newToken, message), PermissionMakeCredential, "example.com", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -169,9 +179,13 @@ func TestMemoryPINTokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	unusedStoredToken := m.token.value
 	now = start.Add(tokenInitialUseLimit)
-	if err := m.UsePINToken(unusedToken, PermissionMakeCredential, "example.com"); !errors.Is(err, ErrTokenExpired) {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(unusedToken, message), PermissionMakeCredential, "example.com", false); !errors.Is(err, ErrTokenExpired) {
 		t.Fatalf("unused token deadline error = %v, want ErrTokenExpired", err)
+	}
+	if !bytes.Equal(unusedStoredToken, make([]byte, tokenSize)) {
+		t.Fatal("expired token material was not zeroed")
 	}
 
 	now = start
@@ -180,15 +194,15 @@ func TestMemoryPINTokenLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = start.Add(tokenInitialUseLimit - time.Nanosecond)
-	if err := m.UsePINToken(usedToken, PermissionMakeCredential, "example.com"); err != nil {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(usedToken, message), PermissionMakeCredential, "example.com", false); err != nil {
 		t.Fatalf("first token use failed: %v", err)
 	}
 	now = start.Add(tokenMaxUsageLifetime - time.Nanosecond)
-	if err := m.UsePINToken(usedToken, PermissionMakeCredential, "example.com"); err != nil {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(usedToken, message), PermissionMakeCredential, "example.com", false); err != nil {
 		t.Fatalf("used token expired early: %v", err)
 	}
 	now = start.Add(tokenMaxUsageLifetime)
-	if err := m.UsePINToken(usedToken, PermissionMakeCredential, "example.com"); !errors.Is(err, ErrTokenExpired) {
+	if err := m.AuthorizePINToken(message, tokenAuthentication(usedToken, message), PermissionMakeCredential, "example.com", false); !errors.Is(err, ErrTokenExpired) {
 		t.Fatalf("maximum token lifetime error = %v, want ErrTokenExpired", err)
 	}
 
@@ -197,11 +211,35 @@ func TestMemoryPINTokenLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	resetStoredToken := m.token.value
 	if err := m.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UsePINToken(resetToken, PermissionMakeCredential, "example.com"); !errors.Is(err, ErrTokenInvalid) {
+	if !bytes.Equal(resetStoredToken, make([]byte, tokenSize)) {
+		t.Fatal("reset token material was not zeroed")
+	}
+	if err := m.AuthorizePINToken(message, tokenAuthentication(resetToken, message), PermissionMakeCredential, "example.com", false); !errors.Is(err, ErrTokenInvalid) {
 		t.Fatalf("token after reset error = %v, want ErrTokenInvalid", err)
+	}
+}
+
+func TestMemoryPINTokenInputOwnershipAndPresenceConsumption(t *testing.T) {
+	m := NewMemory()
+	if err := m.SetPIN([]byte("1234")); err != nil {
+		t.Fatal(err)
+	}
+	token, err := m.AuthenticatePIN(pinHash("1234"), PermissionMakeCredential|PermissionGetAssertion, "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedToken := cloneBytes(token)
+	token[0] ^= 0xff
+	message := []byte("client data hash")
+	if err := m.AuthorizePINToken(message, tokenAuthentication(storedToken, message), PermissionMakeCredential, "example.com", true); err != nil {
+		t.Fatalf("authorize token after mutating returned value: %v", err)
+	}
+	if err := m.AuthorizePINToken(message, tokenAuthentication(storedToken, message), PermissionGetAssertion, "example.com", false); !errors.Is(err, ErrTokenPermission) {
+		t.Fatalf("token permission after presence = %v, want ErrTokenPermission", err)
 	}
 }
 
@@ -339,4 +377,10 @@ func TestMemoryZeroValue(t *testing.T) {
 func pinHash(pin string) []byte {
 	digest := sha256.Sum256([]byte(pin))
 	return cloneBytes(digest[:PINHashSize])
+}
+
+func tokenAuthentication(token, message []byte) []byte {
+	mac := hmac.New(sha256.New, token)
+	_, _ = mac.Write(message)
+	return mac.Sum(nil)
 }

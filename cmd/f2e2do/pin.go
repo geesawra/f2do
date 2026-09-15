@@ -3,8 +3,7 @@ package main
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ecdsa"
-	"crypto/elliptic"
+	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
@@ -12,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"strings"
 	"unicode/utf8"
 
@@ -76,8 +74,7 @@ type getPINTokenRequest struct {
 type pinClient struct {
 	ctap *ctapClient
 
-	private *ecdsa.PrivateKey
-	peer    coseAgreementKey
+	private *ecdh.PrivateKey
 	shared  []byte
 	token   []byte
 }
@@ -110,22 +107,22 @@ func (p *pinClient) establish() error {
 	if response.Key.KTY != 2 || response.Key.Alg != -25 || response.Key.Crv != 1 || len(response.Key.X) != 32 || len(response.Key.Y) != 32 {
 		return errors.New("authenticator returned an invalid P-256 PIN key agreement key")
 	}
-	if !elliptic.P256().IsOnCurve(bytesToInt(response.Key.X), bytesToInt(response.Key.Y)) {
-		return errors.New("authenticator returned a PIN key agreement point off the P-256 curve")
+	peerBytes := make([]byte, 65)
+	peerBytes[0] = 0x04
+	copy(peerBytes[1:33], response.Key.X)
+	copy(peerBytes[33:], response.Key.Y)
+	peer, err := ecdh.P256().NewPublicKey(peerBytes)
+	if err != nil {
+		return fmt.Errorf("parse authenticator PIN key agreement point: %w", err)
 	}
-
-	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	private, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generate PIN key agreement key: %w", err)
 	}
-
-	x, _ := elliptic.P256().ScalarMult(bytesToInt(response.Key.X), bytesToInt(response.Key.Y), private.D.Bytes())
-	if x == nil {
-		return errors.New("derive PIN shared secret: invalid shared point")
+	z, err := private.ECDH(peer)
+	if err != nil {
+		return fmt.Errorf("derive PIN shared secret: %w", err)
 	}
-	z := make([]byte, 32)
-	xBytes := x.Bytes()
-	copy(z[len(z)-len(xBytes):], xBytes)
 
 	hmacKey, err := hkdf.Key(sha256.New, z, make([]byte, 32), "CTAP2 HMAC key", 32)
 	if err != nil {
@@ -137,19 +134,19 @@ func (p *pinClient) establish() error {
 	}
 
 	p.private = private
-	p.peer = response.Key
 	p.shared = append(hmacKey, aesKey...)
 	p.token = nil
 	return nil
 }
 
 func (p *pinClient) platformKey() map[int]any {
+	encoded := p.private.PublicKey().Bytes()
 	return map[int]any{
 		1:  2,
 		3:  -25,
 		-1: 1,
-		-2: leftPad32(p.private.PublicKey.X.Bytes()),
-		-3: leftPad32(p.private.PublicKey.Y.Bytes()),
+		-2: append([]byte(nil), encoded[1:33]...),
+		-3: append([]byte(nil), encoded[33:]...),
 	}
 }
 
@@ -276,14 +273,4 @@ func (p *pinClient) decrypt(ciphertext []byte) ([]byte, error) {
 	plaintext := make([]byte, len(ciphertext)-aes.BlockSize)
 	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plaintext, ciphertext[aes.BlockSize:])
 	return plaintext, nil
-}
-
-func bytesToInt(value []byte) *big.Int {
-	return new(big.Int).SetBytes(value)
-}
-
-func leftPad32(value []byte) []byte {
-	padded := make([]byte, 32)
-	copy(padded[len(padded)-len(value):], value)
-	return padded
 }

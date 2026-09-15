@@ -55,9 +55,10 @@ func TestValidateAuthenticatorInfo(t *testing.T) {
 	valid := authenticatorInfo{
 		Versions:           []string{"FIDO_2_1"},
 		AAGUID:             bytes.Repeat([]byte{0x01}, 16),
-		Options:            map[string]bool{"rk": true},
+		Options:            map[string]bool{"rk": true, "pinUvAuthToken": true},
 		PinUvAuthProtocols: []uint8{pinProtocol2},
 		Transports:         []string{"usb"},
+		MinPINLength:       4,
 	}
 	if err := validateAuthenticatorInfo(valid); err != nil {
 		t.Fatal(err)

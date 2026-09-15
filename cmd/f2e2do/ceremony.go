@@ -104,6 +104,12 @@ func validateAuthenticatorInfo(info authenticatorInfo) error {
 	if !containsUint8(info.PinUvAuthProtocols, pinProtocol2) {
 		return errors.New("authenticator does not advertise PIN/UV auth protocol 2")
 	}
+	if !info.Options["pinUvAuthToken"] {
+		return errors.New("authenticator does not advertise PIN/UV auth tokens")
+	}
+	if info.MinPINLength != 4 {
+		return fmt.Errorf("authenticator minimum PIN length is %d, want 4", info.MinPINLength)
+	}
 	if len(info.Extensions) != 0 {
 		return fmt.Errorf("authenticator advertises unsupported extensions: %q", info.Extensions)
 	}

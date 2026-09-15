@@ -3,6 +3,7 @@ package safe
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -19,6 +20,7 @@ const (
 )
 
 type pinToken struct {
+	value              []byte
 	permissions        TokenPermission
 	rpID               string
 	initialUseDeadline time.Time
@@ -39,7 +41,7 @@ type Memory struct {
 
 	pinHash []byte
 	retries uint8
-	tokens  map[[sha256.Size]byte]pinToken
+	token   *pinToken
 
 	credentials map[string]*storedCredential
 	now         func() time.Time
@@ -49,7 +51,6 @@ type Memory struct {
 func NewMemory() *Memory {
 	return &Memory{
 		retries:     DefaultPINRetries,
-		tokens:      make(map[[sha256.Size]byte]pinToken),
 		credentials: make(map[string]*storedCredential),
 		now:         time.Now,
 	}
@@ -93,76 +94,83 @@ func (m *Memory) AuthenticatePIN(pinHash []byte, permissions TokenPermission, rp
 	if len(m.pinHash) == 0 {
 		return nil, ErrNoPIN
 	}
-	if len(pinHash) != PINHashSize {
-		return nil, ErrInvalidPINHash
-	}
 	if !validPermissions(permissions) {
 		return nil, ErrTokenPermission
 	}
-	if rpID == "" {
+	if permissions&(PermissionMakeCredential|PermissionGetAssertion) != 0 && rpID == "" {
 		return nil, ErrTokenRPBinding
 	}
 	if m.retries == 0 {
 		return nil, ErrPINBlocked
 	}
 
-	if subtle.ConstantTimeCompare(pinHash, m.pinHash) != 1 {
+	if len(pinHash) != PINHashSize || subtle.ConstantTimeCompare(pinHash, m.pinHash) != 1 {
 		m.retries--
 		return nil, ErrWrongPIN
 	}
 
 	token := make([]byte, tokenSize)
-	var tokenDigest [sha256.Size]byte
-	for {
-		if _, err := rand.Read(token); err != nil {
-			return nil, err
-		}
-		tokenDigest = sha256.Sum256(token)
-		if _, exists := m.tokens[tokenDigest]; exists {
-			continue
-		}
-		break
+	if _, err := rand.Read(token); err != nil {
+		return nil, err
 	}
 
 	m.retries = DefaultPINRetries
 	now := m.currentTime()
-	m.tokens = map[[sha256.Size]byte]pinToken{
-		tokenDigest: {
-			permissions:        permissions,
-			rpID:               rpID,
-			initialUseDeadline: now.Add(tokenInitialUseLimit),
-			expiresAt:          now.Add(tokenMaxUsageLifetime),
-		},
+	m.clearPINToken()
+	m.token = &pinToken{
+		value:              token,
+		permissions:        permissions,
+		rpID:               rpID,
+		initialUseDeadline: now.Add(tokenInitialUseLimit),
+		expiresAt:          now.Add(tokenMaxUsageLifetime),
 	}
-	return token, nil
+	return cloneBytes(token), nil
 }
 
-// UsePINToken validates an opaque token and records its first use.
-func (m *Memory) UsePINToken(token []byte, permission TokenPermission, rpID string) error {
+// InvalidatePINToken clears the current protocol token.
+func (m *Memory) InvalidatePINToken() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !validPermission(permission) {
-		return ErrTokenPermission
-	}
-	digest := sha256.Sum256(token)
-	entry, ok := m.tokens[digest]
-	if !ok {
+	m.clearPINToken()
+	return nil
+}
+
+// AuthorizePINToken verifies a protocol-two authentication parameter and
+// applies the token's authorization state.
+func (m *Memory) AuthorizePINToken(
+	message, pinUvAuthParam []byte,
+	permission TokenPermission,
+	rpID string,
+	userPresence bool,
+) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.token == nil {
 		return ErrTokenInvalid
 	}
 	now := m.currentTime()
-	if !now.Before(entry.expiresAt) || (!entry.used && !now.Before(entry.initialUseDeadline)) {
-		delete(m.tokens, digest)
+	if !now.Before(m.token.expiresAt) || (!m.token.used && !now.Before(m.token.initialUseDeadline)) {
+		m.clearPINToken()
 		return ErrTokenExpired
 	}
-	if entry.permissions&permission == 0 {
+	mac := hmac.New(sha256.New, m.token.value)
+	_, _ = mac.Write(message)
+	if !hmac.Equal(pinUvAuthParam, mac.Sum(nil)) {
+		return ErrTokenInvalid
+	}
+	if !validPermission(permission) || m.token.permissions&permission == 0 {
 		return ErrTokenPermission
 	}
-	if entry.rpID != "" && entry.rpID != rpID {
+	if m.token.rpID != "" && m.token.rpID != rpID {
 		return ErrTokenRPBinding
 	}
-	entry.used = true
-	m.tokens[digest] = entry
+
+	m.token.used = true
+	if userPresence {
+		m.token.permissions = 0
+	}
 	return nil
 }
 
@@ -286,7 +294,7 @@ func (m *Memory) Reset() error {
 
 	m.pinHash = nil
 	m.retries = DefaultPINRetries
-	m.tokens = make(map[[sha256.Size]byte]pinToken)
+	m.clearPINToken()
 	m.credentials = make(map[string]*storedCredential)
 	return nil
 }
@@ -304,7 +312,17 @@ func (m *Memory) currentTime() time.Time {
 
 func validPermissions(permissions TokenPermission) bool {
 	known := PermissionMakeCredential | PermissionGetAssertion
-	return permissions != 0 && permissions&^known == 0
+	return permissions&^known == 0
+}
+
+func (m *Memory) clearPINToken() {
+	if m.token == nil {
+		return
+	}
+	for i := range m.token.value {
+		m.token.value[i] = 0
+	}
+	m.token = nil
 }
 
 func cloneBytes(value []byte) []byte {

@@ -31,6 +31,8 @@ when the implementation and relevant tests exist.
   response verification.
 - [ ] Use `f2e2do` as the primary tool for steering CTAP2.1 implementation and
   debugging interoperability bugs before relying on a browser.
+- [x] Exercise ClientPIN through `f2e2do`'s platform PIN client and an
+  in-process CTAPHID transport.
 
 ## CTAP2.1 core — priority
 
@@ -48,8 +50,8 @@ when the implementation and relevant tests exist.
 
 ### 3. Implement PIN/UV negotiation — `authenticatorClientPIN` (`0x06`)
 
-- [ ] Implement the selected CTAP2.1 `authenticatorClientPIN` flow.
-- [ ] Test key agreement, PIN setup, retries, token permissions, RP binding,
+- [x] Implement the selected CTAP2.1 `authenticatorClientPIN` flow.
+- [x] Test key agreement, PIN setup, retries, token permissions, RP binding,
   expiry, and invalid authorization.
 
 ### 4. Implement passkey registration — `authenticatorMakeCredential` (`0x01`)

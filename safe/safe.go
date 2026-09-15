@@ -19,10 +19,8 @@ var (
 	// ErrInvalidPIN indicates that a PIN value is empty or otherwise invalid
 	// for the storage boundary.
 	ErrInvalidPIN = errors.New("invalid PIN")
-	// ErrInvalidPINHash indicates that a candidate PIN hash has the wrong
-	// length.
-	ErrInvalidPINHash = errors.New("invalid PIN hash")
-	// ErrTokenInvalid indicates that a PIN/UV token is unknown or malformed.
+	// ErrTokenInvalid indicates that a PIN/UV token is unavailable or its
+	// authentication parameter is invalid.
 	ErrTokenInvalid = errors.New("invalid PIN/UV token")
 	// ErrTokenExpired indicates that a PIN/UV token is no longer valid.
 	ErrTokenExpired = errors.New("PIN/UV token expired")
@@ -101,9 +99,13 @@ type PINStore interface {
 	// invalidates any previous token, and issues an RP-bound replacement token
 	// atomically.
 	AuthenticatePIN(pinHash []byte, permissions TokenPermission, rpID string) ([]byte, error)
-	// UsePINToken validates a token's lifetime, permission, and RP binding and
-	// records its use for token-timer state.
-	UsePINToken(token []byte, permission TokenPermission, rpID string) error
+	// InvalidatePINToken clears the current protocol token without changing PIN
+	// configuration or retry state.
+	InvalidatePINToken() error
+	// AuthorizePINToken verifies a protocol-two authentication parameter and
+	// atomically applies token lifetime, permission, RP-binding, and
+	// user-presence consumption rules.
+	AuthorizePINToken(message, pinUvAuthParam []byte, permission TokenPermission, rpID string, userPresence bool) error
 }
 
 // CredentialStore creates, finds, signs with, and counts discoverable
