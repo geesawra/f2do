@@ -1,13 +1,14 @@
 package safe
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"math/big"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -179,12 +180,17 @@ func (m *Memory) CreateCredential(params CredentialParams) (Credential, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if params.RPID == "" || len(params.UserID) == 0 {
+	if params.RPID == "" {
 		return Credential{}, ErrInvalidCredential
 	}
+	var replaced *storedCredential
 	for _, stored := range m.credentials {
 		if stored.credential.RPID == params.RPID {
-			return Credential{}, ErrCredentialExists
+			if !bytes.Equal(stored.credential.UserID, params.UserID) {
+				return Credential{}, ErrCredentialExists
+			}
+			replaced = stored
+			break
 		}
 	}
 
@@ -212,13 +218,25 @@ func (m *Memory) CreateCredential(params CredentialParams) (Credential, error) {
 		UserID:          cloneBytes(params.UserID),
 		UserName:        params.UserName,
 		UserDisplayName: params.UserDisplayName,
-		PublicKey:       clonePublicKey(key.PublicKey),
+		PublicKey:       key.PublicKey,
+	}
+	storedCopy, err := cloneCredential(credential)
+	if err != nil {
+		return Credential{}, fmt.Errorf("copy credential for storage: %w", err)
+	}
+	returnCopy, err := cloneCredential(credential)
+	if err != nil {
+		return Credential{}, fmt.Errorf("copy credential for caller: %w", err)
+	}
+	if replaced != nil {
+		delete(m.credentials, string(replaced.credential.ID))
+		zeroPrivateKey(replaced.privateKey)
 	}
 	m.credentials[string(credential.ID)] = &storedCredential{
-		credential: cloneCredential(credential),
+		credential: storedCopy,
 		privateKey: key,
 	}
-	return cloneCredential(credential), nil
+	return returnCopy, nil
 }
 
 // FindCredential looks up a credential by ID and returns public metadata.
@@ -230,7 +248,11 @@ func (m *Memory) FindCredential(id []byte) (Credential, error) {
 	if !ok {
 		return Credential{}, ErrCredentialNotFound
 	}
-	return cloneCredential(stored.credential), nil
+	credential, err := cloneCredential(stored.credential)
+	if err != nil {
+		return Credential{}, fmt.Errorf("copy stored credential: %w", err)
+	}
+	return credential, nil
 }
 
 // FindDiscoverableCredential returns the credential registered for an RP.
@@ -240,7 +262,11 @@ func (m *Memory) FindDiscoverableCredential(rpID string) (Credential, error) {
 
 	for _, stored := range m.credentials {
 		if stored.credential.RPID == rpID {
-			return cloneCredential(stored.credential), nil
+			credential, err := cloneCredential(stored.credential)
+			if err != nil {
+				return Credential{}, fmt.Errorf("copy stored credential: %w", err)
+			}
+			return credential, nil
 		}
 	}
 	return Credential{}, ErrCredentialNotFound
@@ -287,9 +313,7 @@ func (m *Memory) Reset() error {
 		m.pinHash[i] = 0
 	}
 	for _, stored := range m.credentials {
-		if stored.privateKey != nil && stored.privateKey.D != nil {
-			stored.privateKey.D.SetInt64(0)
-		}
+		zeroPrivateKey(stored.privateKey)
 	}
 
 	m.pinHash = nil
@@ -329,23 +353,37 @@ func cloneBytes(value []byte) []byte {
 	return append([]byte(nil), value...)
 }
 
-func clonePublicKey(key ecdsa.PublicKey) ecdsa.PublicKey {
-	clone := key
-	if key.X != nil {
-		clone.X = new(big.Int).Set(key.X)
+func clonePublicKey(key ecdsa.PublicKey) (ecdsa.PublicKey, error) {
+	encoded, err := key.Bytes()
+	if err != nil {
+		return ecdsa.PublicKey{}, fmt.Errorf("encode public key: %w", err)
 	}
-	if key.Y != nil {
-		clone.Y = new(big.Int).Set(key.Y)
+	clone, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), encoded)
+	if err != nil {
+		return ecdsa.PublicKey{}, fmt.Errorf("parse public key copy: %w", err)
 	}
-	return clone
+	return *clone, nil
 }
 
-func cloneCredential(credential Credential) Credential {
+func cloneCredential(credential Credential) (Credential, error) {
 	clone := credential
 	clone.ID = cloneBytes(credential.ID)
 	clone.UserID = cloneBytes(credential.UserID)
-	clone.PublicKey = clonePublicKey(credential.PublicKey)
-	return clone
+	publicKey, err := clonePublicKey(credential.PublicKey)
+	if err != nil {
+		return Credential{}, err
+	}
+	clone.PublicKey = publicKey
+	return clone, nil
+}
+
+func zeroPrivateKey(key *ecdsa.PrivateKey) {
+	// Direct scalar clearing is a best-effort logical invalidation. Go's big.Int
+	// API cannot guarantee that every backing limb has been overwritten.
+	//nolint:staticcheck
+	if key != nil && key.D != nil {
+		key.D.SetInt64(0)
+	}
 }
 
 var _ Safe = (*Memory)(nil)

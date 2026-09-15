@@ -56,9 +56,9 @@ when the implementation and relevant tests exist.
 
 ### 4. Implement passkey registration — `authenticatorMakeCredential` (`0x01`)
 
-- [ ] Implement `authenticatorMakeCredential` for ES256 discoverable
+- [x] Implement `authenticatorMakeCredential` for ES256 discoverable
   credentials with `none` attestation.
-- [ ] Enforce the MVP’s discoverable-credential and one-applicable-credential-
+- [x] Enforce the MVP’s discoverable-credential and one-applicable-credential-
   per-RP limitations.
 
 ### 5. Implement passkey authentication — `authenticatorGetAssertion` (`0x02`)

@@ -11,12 +11,13 @@ import (
 )
 
 type flags struct {
-	devicePath string
-	rpID       string
-	origin     string
-	pin        string
-	userID     string
-	userName   string
+	devicePath   string
+	rpID         string
+	origin       string
+	pin          string
+	userID       string
+	userName     string
+	registerOnly bool
 }
 
 func (f flags) validate() error {
@@ -43,6 +44,7 @@ func readFlags() (flags, error) {
 	flag.StringVar(&f.pin, "pin", "", "test-only PIN; prefer F2E2DO_PIN so it is not visible in process arguments")
 	flag.StringVar(&f.userID, "user-id", "f2e2do-user", "opaque WebAuthn user ID")
 	flag.StringVar(&f.userName, "user-name", "f2e2do@example.com", "WebAuthn user name")
+	flag.BoolVar(&f.registerOnly, "register-only", false, "stop after verifying passkey registration")
 	flag.Parse()
 	if f.pin == "" {
 		f.pin = os.Getenv("F2E2DO_PIN")
@@ -83,6 +85,13 @@ func main() {
 		rpID:     f.rpID,
 		origin:   f.origin,
 		user:     passkey.User{ID: f.userID, Name: f.userName},
+	}
+	if f.registerOnly {
+		if _, err := runner.runRegistration(); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("registration verified")
+		return
 	}
 	if err := runner.run(); err != nil {
 		log.Fatal(err)

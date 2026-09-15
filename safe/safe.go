@@ -32,8 +32,8 @@ var (
 	ErrTokenRPBinding = errors.New("invalid PIN/UV token RP binding")
 	// ErrCredentialNotFound indicates that a credential lookup found nothing.
 	ErrCredentialNotFound = errors.New("credential not found")
-	// ErrCredentialExists indicates that the MVP credential constraint would
-	// be violated.
+	// ErrCredentialExists indicates that an RP already has a credential for a
+	// different user account, which violates the MVP credential constraint.
 	ErrCredentialExists = errors.New("credential already exists")
 	// ErrCounterOverflow indicates that a signature counter cannot be
 	// incremented further.
@@ -69,7 +69,8 @@ const (
 )
 
 // CredentialParams contains the metadata needed to create a discoverable
-// ES256 credential.
+// ES256 credential. UserID may be empty because WebAuthn permits an empty user
+// handle.
 type CredentialParams struct {
 	RPID            string
 	UserID          []byte
@@ -111,7 +112,8 @@ type PINStore interface {
 // CredentialStore creates, finds, signs with, and counts discoverable
 // credentials.
 type CredentialStore interface {
-	// CreateCredential generates and stores an ES256 credential.
+	// CreateCredential generates and stores an ES256 credential. It replaces
+	// an existing credential for the same RP and user account atomically.
 	CreateCredential(params CredentialParams) (Credential, error)
 	// FindCredential looks up a credential by credential ID.
 	FindCredential(id []byte) (Credential, error)

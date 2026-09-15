@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/fxamacker/cbor/v2"
-	"github.com/geesawra/f2do/ctaphid"
 	"github.com/geesawra/f2do/safe"
 )
 
@@ -371,40 +370,7 @@ func (a *Authenticator) pinAuthenticationError(authErr error) error {
 }
 
 func decodeClientPINRequest(data []byte) (map[uint64]cbor.RawMessage, error) {
-	// CTAP 2.1 section 8 requires canonical CBOR, no duplicate keys or tags,
-	// definite lengths, and no more than four nested container levels.
-	decoder, err := cbor.DecOptions{
-		DupMapKey:       cbor.DupMapKeyEnforcedAPF,
-		IndefLength:     cbor.IndefLengthForbidden,
-		TagsMd:          cbor.TagsForbidden,
-		MaxNestedLevels: 4,
-	}.DecMode()
-	if err != nil {
-		panic(fmt.Errorf("create CTAP2 decoder: %w", err))
-	}
-	if err := decoder.Wellformed(data); err != nil {
-		return nil, clientPINError(statusInvalidCBOR, err)
-	}
-	var value any
-	if err := decoder.Unmarshal(data, &value); err != nil {
-		return nil, clientPINError(statusInvalidCBOR, err)
-	}
-	encoder, err := cbor.CTAP2EncOptions().EncMode()
-	if err != nil {
-		panic(fmt.Errorf("create CTAP2 encoder: %w", err))
-	}
-	canonical, err := encoder.Marshal(value)
-	if err != nil || !bytes.Equal(canonical, data) {
-		return nil, clientPINError(statusInvalidCBOR, errors.New("request does not use CTAP2 canonical CBOR"))
-	}
-	var request map[uint64]cbor.RawMessage
-	if err := decoder.Unmarshal(data, &request); err != nil || request == nil {
-		if err == nil {
-			err = errors.New("ClientPIN request is not a map")
-		}
-		return nil, clientPINError(statusCBORUnexpectedType, err)
-	}
-	return request, nil
+	return decodeCTAPRequest(data, "ClientPIN")
 }
 
 func requireProtocol2(request map[uint64]cbor.RawMessage) error {
@@ -533,7 +499,7 @@ func encodeClientPINResponse(response any) ([]byte, error) {
 }
 
 func clientPINError(status byte, err error) error {
-	return ctaphid.Error{Err: err, Byte: status}
+	return ctapError(status, err)
 }
 
 func zeroBytes(value []byte) {

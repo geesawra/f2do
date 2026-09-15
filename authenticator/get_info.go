@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/veraison/go-cose"
 )
 
 var (
@@ -13,13 +14,14 @@ var (
 )
 
 type getInfoResp struct {
-	Versions           []string        `cbor:"1,keyasint"`
-	AAGUID             cbor.ByteString `cbor:"3,keyasint"`
-	Options            map[string]bool `cbor:"4,keyasint"`
-	PinUvAuthProtocols []uint8         `cbor:"6,keyasint"`
-	Transports         []string        `cbor:"9,keyasint"`
-	MinPINLength       uint8           `cbor:"13,keyasint"`
-	Extensions         []string        `cbor:"2,keyasint,omitempty"`
+	Versions           []string                    `cbor:"1,keyasint"`
+	AAGUID             cbor.ByteString             `cbor:"3,keyasint"`
+	Options            map[string]bool             `cbor:"4,keyasint"`
+	PinUvAuthProtocols []uint8                     `cbor:"6,keyasint"`
+	Transports         []string                    `cbor:"9,keyasint"`
+	Algorithms         []pubKeyCredentialParameter `cbor:"10,keyasint"`
+	MinPINLength       uint8                       `cbor:"13,keyasint"`
+	Extensions         []string                    `cbor:"2,keyasint,omitempty"`
 }
 
 func (a *Authenticator) getInfo() ([]byte, error) {
@@ -47,7 +49,11 @@ func (a *Authenticator) getInfo() ([]byte, error) {
 		},
 		PinUvAuthProtocols: []uint8{2},
 		Transports:         []string{"usb"},
-		MinPINLength:       minimumPINLength,
+		Algorithms: []pubKeyCredentialParameter{{
+			Type:      publicKeyCredentialType,
+			Algorithm: cose.AlgorithmES256,
+		}},
+		MinPINLength: minimumPINLength,
 	}); err != nil {
 		return nil, fmt.Errorf("encode getInfoResp: %w", err)
 	}

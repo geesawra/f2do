@@ -22,45 +22,15 @@ type ceremonyRunner struct {
 }
 
 func (r *ceremonyRunner) run() error {
-	info, err := r.ctap.getInfo()
+	passkeyRecord, err := r.runRegistration()
 	if err != nil {
-		return err
-	}
-	if err := validateAuthenticatorInfo(info); err != nil {
 		return err
 	}
 
-	retries, err := r.pinAuth.getRetries()
-	if err != nil {
-		return err
-	}
-	if retries == 0 {
-		return errors.New("authenticator PIN is blocked")
-	}
-	if !info.Options["clientPin"] {
-		if err := r.pinAuth.setPIN(r.pinValue); err != nil {
-			return err
-		}
-	}
+	// authenticatorMakeCredential consumes the permissions of a protocol 2
+	// PIN/UV token after user presence, so login needs a fresh token.
 	if _, err := r.pinAuth.tokenForPIN(r.pinValue, r.rpID); err != nil {
-		return err
-	}
-
-	registrationOptionsJSON, err := r.rp.NewRegistration(r.user, nil)
-	if err != nil {
-		return fmt.Errorf("create registration options: %w", err)
-	}
-	registrationOptions, err := parseCreationOptions(registrationOptionsJSON)
-	if err != nil {
-		return err
-	}
-	registrationCredential, err := r.register(registrationOptions)
-	if err != nil {
-		return err
-	}
-	passkeyRecord, err := r.rp.Register(registrationCredential)
-	if err != nil {
-		return fmt.Errorf("verify registration: %w", err)
+		return fmt.Errorf("refresh PIN/UV token after registration: %w", err)
 	}
 
 	loginRequest, loginOptionsJSON, err := r.rp.NewLogin()
@@ -86,6 +56,50 @@ func (r *ceremonyRunner) run() error {
 
 	fmt.Printf("registration verified; login verified (matched=%d, user_verified=%t)\n", result.Matched, result.UserVerified)
 	return nil
+}
+
+func (r *ceremonyRunner) runRegistration() (string, error) {
+	info, err := r.ctap.getInfo()
+	if err != nil {
+		return "", err
+	}
+	if err := validateAuthenticatorInfo(info); err != nil {
+		return "", err
+	}
+
+	retries, err := r.pinAuth.getRetries()
+	if err != nil {
+		return "", err
+	}
+	if retries == 0 {
+		return "", errors.New("authenticator PIN is blocked")
+	}
+	if !info.Options["clientPin"] {
+		if err := r.pinAuth.setPIN(r.pinValue); err != nil {
+			return "", err
+		}
+	}
+	if _, err := r.pinAuth.tokenForPIN(r.pinValue, r.rpID); err != nil {
+		return "", err
+	}
+
+	registrationOptionsJSON, err := r.rp.NewRegistration(r.user, nil)
+	if err != nil {
+		return "", fmt.Errorf("create registration options: %w", err)
+	}
+	registrationOptions, err := parseCreationOptions(registrationOptionsJSON)
+	if err != nil {
+		return "", err
+	}
+	registrationCredential, err := r.register(registrationOptions)
+	if err != nil {
+		return "", err
+	}
+	passkeyRecord, err := r.rp.Register(registrationCredential)
+	if err != nil {
+		return "", fmt.Errorf("verify registration: %w", err)
+	}
+	return passkeyRecord, nil
 }
 
 func validateAuthenticatorInfo(info authenticatorInfo) error {
@@ -118,6 +132,9 @@ func validateAuthenticatorInfo(info authenticatorInfo) error {
 	}
 	if !containsString(info.Transports, "usb") {
 		return fmt.Errorf("authenticator does not advertise USB transport: %q", info.Transports)
+	}
+	if len(info.Algorithms) != 1 || info.Algorithms[0].Type != "public-key" || info.Algorithms[0].Alg != -7 {
+		return fmt.Errorf("authenticator algorithms are %+v, want public-key ES256 only", info.Algorithms)
 	}
 	return nil
 }

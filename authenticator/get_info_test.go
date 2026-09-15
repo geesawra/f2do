@@ -34,6 +34,10 @@ func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 	if len(response.PinUvAuthProtocols) != 1 || response.PinUvAuthProtocols[0] != 2 {
 		t.Fatalf("PIN/UV auth protocols = %v, want [2]", response.PinUvAuthProtocols)
 	}
+	if len(response.Algorithms) != 1 || response.Algorithms[0].Type != publicKeyCredentialType ||
+		response.Algorithms[0].Algorithm != -7 {
+		t.Fatalf("algorithms = %+v, want public-key ES256 only", response.Algorithms)
+	}
 	if !response.Options["rk"] || response.Options["clientPin"] || !response.Options["pinUvAuthToken"] {
 		t.Fatalf("options = %v, want rk and pinUvAuthToken true and clientPin false", response.Options)
 	}
@@ -49,6 +53,9 @@ func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 	}
 	if _, ok := wire[13]; !ok {
 		t.Fatal("GetInfo omitted minPINLength wire key 13")
+	}
+	if _, ok := wire[10]; !ok {
+		t.Fatal("GetInfo omitted algorithms wire key 10")
 	}
 
 	if err := store.SetPIN([]byte("1234")); err != nil {

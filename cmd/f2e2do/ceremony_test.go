@@ -3,10 +3,141 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"strings"
 	"testing"
+
+	"filippo.io/passkey"
+	"github.com/geesawra/f2do/authenticator"
+	"github.com/geesawra/f2do/ctaphid"
+	"github.com/geesawra/f2do/safe"
 )
+
+type credentialPublicKey struct {
+	KTY uint8  `cbor:"1,keyasint"`
+	Alg int32  `cbor:"3,keyasint"`
+	Crv uint8  `cbor:"-1,keyasint"`
+	X   []byte `cbor:"-2,keyasint"`
+	Y   []byte `cbor:"-3,keyasint"`
+}
+
+// TestCeremonyProgressionThroughCTAPHID is the cumulative vertical slice for
+// f2e2do. Extend this same stateful ceremony with login, reset, and later CTAP
+// steps as those commands are implemented.
+func TestCeremonyProgressionThroughCTAPHID(t *testing.T) {
+	store := safe.NewMemory()
+	a, err := authenticator.New(store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arbitrator, err := ctaphid.NewArbitrator(a.Process)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := newHIDClient(&authenticatorHIDLoopback{arbitrator: arbitrator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctap := &ctapClient{hid: hid}
+	rp, err := passkey.NewRelyingParty(&passkey.Options{
+		RPID:   "example.com",
+		Origin: "https://example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &ceremonyRunner{
+		ctap:     ctap,
+		pinAuth:  newPINClient(ctap),
+		rp:       rp,
+		pinValue: "1234",
+		rpID:     "example.com",
+		origin:   "https://example.com",
+		user:     passkey.User{ID: "f2e2do-user", Name: "f2e2do@example.com"},
+	}
+
+	passkeyRecord, err := runner.runRegistration()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if passkeyRecord == "" {
+		t.Fatal("relying party returned an empty passkey record")
+	}
+	pinState, err := store.PINState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pinState.Set || pinState.Retries != safe.DefaultPINRetries {
+		t.Fatalf("PIN state after registration = %+v", pinState)
+	}
+	uv, err := passkey.UserVerificationAvailable(passkeyRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uv {
+		t.Fatal("verified passkey record does not advertise user verification")
+	}
+
+	stored, err := store.FindDiscoverableCredential("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.RPID != "example.com" || string(stored.UserID) != "f2e2do-user" ||
+		stored.UserName != "f2e2do@example.com" || stored.UserDisplayName != "f2e2do@example.com" {
+		t.Fatalf("stored credential metadata = %+v", stored)
+	}
+
+	authData := authenticatorDataFromPasskeyRecord(t, passkeyRecord)
+	rpIDHash := sha256.Sum256([]byte("example.com"))
+	if !bytes.Equal(authData[:32], rpIDHash[:]) {
+		t.Fatalf("registration RP ID hash = %x, want %x", authData[:32], rpIDHash)
+	}
+	if authData[32] != 0x45 {
+		t.Fatalf("registration flags = 0x%02x, want UP|UV|AT", authData[32])
+	}
+	if counter := binary.BigEndian.Uint32(authData[33:37]); counter != 0 {
+		t.Fatalf("registration signature counter = %d, want 0", counter)
+	}
+	credentialID, err := credentialIDFromAuthData(authData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(credentialID, stored.ID) {
+		t.Fatalf("passkey credential ID = %x, stored ID = %x", credentialID, stored.ID)
+	}
+	credentialEnd := 32 + 1 + 4 + 16 + 2 + len(credentialID)
+	var key credentialPublicKey
+	if err := decodeCBOR(authData[credentialEnd:], &key); err != nil {
+		t.Fatalf("decode registration COSE key: %v", err)
+	}
+	encodedPublicKey, err := stored.PublicKey.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(encodedPublicKey) != 65 || encodedPublicKey[0] != 0x04 {
+		t.Fatalf("stored public key encoding = %x", encodedPublicKey)
+	}
+	wantX := encodedPublicKey[1:33]
+	wantY := encodedPublicKey[33:]
+	if key.KTY != 2 || key.Alg != -7 || key.Crv != 1 || !bytes.Equal(key.X, wantX) || !bytes.Equal(key.Y, wantY) {
+		t.Fatalf("registration COSE key = %+v, stored key = (%x, %x)", key, wantX, wantY)
+	}
+}
+
+func authenticatorDataFromPasskeyRecord(t *testing.T, record string) []byte {
+	t.Helper()
+	separator := strings.LastIndexByte(record, '$')
+	if separator < 0 || separator == len(record)-1 {
+		t.Fatalf("invalid passkey record %q", record)
+	}
+	authData, err := base64.RawStdEncoding.DecodeString(record[separator+1:])
+	if err != nil {
+		t.Fatalf("decode passkey record authenticator data: %v", err)
+	}
+	return authData
+}
 
 func TestMakeClientData(t *testing.T) {
 	data, digest, err := makeClientData("webauthn.create", "challenge", "https://example.com")
@@ -58,6 +189,7 @@ func TestValidateAuthenticatorInfo(t *testing.T) {
 		Options:            map[string]bool{"rk": true, "pinUvAuthToken": true},
 		PinUvAuthProtocols: []uint8{pinProtocol2},
 		Transports:         []string{"usb"},
+		Algorithms:         []publicKeyCredentialParameter{{Type: "public-key", Alg: -7}},
 		MinPINLength:       4,
 	}
 	if err := validateAuthenticatorInfo(valid); err != nil {
@@ -70,6 +202,9 @@ func TestValidateAuthenticatorInfo(t *testing.T) {
 		{Versions: []string{"FIDO_2_1"}, Options: map[string]bool{"rk": true}},
 		{Versions: []string{"FIDO_2_0", "FIDO_2_1"}, AAGUID: bytes.Repeat([]byte{1}, 16), Options: map[string]bool{"rk": true}, PinUvAuthProtocols: []uint8{pinProtocol2}, Transports: []string{"usb"}},
 		{Versions: []string{"FIDO_2_1"}, AAGUID: bytes.Repeat([]byte{1}, 16), Options: map[string]bool{"rk": true, "credMgmt": true}, PinUvAuthProtocols: []uint8{pinProtocol2}, Transports: []string{"usb"}},
+		{Versions: []string{"FIDO_2_1"}, AAGUID: bytes.Repeat([]byte{1}, 16), Options: map[string]bool{"rk": true, "pinUvAuthToken": true}, PinUvAuthProtocols: []uint8{pinProtocol2}, Transports: []string{"usb"}, MinPINLength: 4},
+		{Versions: []string{"FIDO_2_1"}, AAGUID: bytes.Repeat([]byte{1}, 16), Options: map[string]bool{"rk": true, "pinUvAuthToken": true}, PinUvAuthProtocols: []uint8{pinProtocol2}, Transports: []string{"usb"}, Algorithms: []publicKeyCredentialParameter{{Type: "public-key", Alg: -257}}, MinPINLength: 4},
+		{Versions: []string{"FIDO_2_1"}, AAGUID: bytes.Repeat([]byte{1}, 16), Options: map[string]bool{"rk": true, "pinUvAuthToken": true}, PinUvAuthProtocols: []uint8{pinProtocol2}, Transports: []string{"usb"}, Algorithms: []publicKeyCredentialParameter{{Type: "public-key", Alg: -7}, {Type: "public-key", Alg: -257}}, MinPINLength: 4},
 	}
 	for i, info := range cases {
 		if err := validateAuthenticatorInfo(info); err == nil {

@@ -3,6 +3,7 @@ package safe
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
@@ -256,16 +257,13 @@ func TestMemoryCredentialSigningAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := cloneBytes(credential.ID)
-	if credential.PublicKey.Curve == nil || credential.PublicKey.X == nil || credential.PublicKey.Y == nil {
-		t.Fatal("credential did not return an ES256 public key")
+	publicKeyBytes, err := credential.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode credential public key: %v", err)
 	}
-	if !credential.PublicKey.Curve.IsOnCurve(credential.PublicKey.X, credential.PublicKey.Y) {
-		t.Fatal("credential returned an invalid public key")
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), publicKeyBytes); err != nil {
+		t.Fatalf("credential returned an invalid ES256 public key: %v", err)
 	}
-	if _, err := m.CreateCredential(params); !errors.Is(err, ErrCredentialExists) {
-		t.Fatalf("duplicate RP error = %v, want ErrCredentialExists", err)
-	}
-
 	digest := sha256.Sum256([]byte("message"))
 	counter, err := m.IncrementSignatureCounter(id)
 	if err != nil {
@@ -294,12 +292,16 @@ func TestMemoryCredentialSigningAndIsolation(t *testing.T) {
 
 	credential.ID[0] ^= 0xff
 	credential.UserID[0] ^= 0xff
-	credential.PublicKey.X.SetInt64(0)
+	credential.PublicKey = ecdsa.PublicKey{}
 	found, err := m.FindDiscoverableCredential("example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(found.ID, id) || !bytes.Equal(found.UserID, []byte("user-id")) || found.PublicKey.X.Sign() == 0 {
+	foundPublicKeyBytes, err := found.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode stored public key: %v", err)
+	}
+	if !bytes.Equal(found.ID, id) || !bytes.Equal(found.UserID, []byte("user-id")) || !bytes.Equal(foundPublicKeyBytes, publicKeyBytes) {
 		t.Fatal("returned credential aliases Safe state")
 	}
 
@@ -308,6 +310,205 @@ func TestMemoryCredentialSigningAndIsolation(t *testing.T) {
 	}
 	if _, err := m.FindCredential(id); !errors.Is(err, ErrCredentialNotFound) {
 		t.Fatalf("credential after reset error = %v, want ErrCredentialNotFound", err)
+	}
+}
+
+func TestMemoryCredentialAllowsEmptyUserID(t *testing.T) {
+	m := NewMemory()
+	credential, err := m.CreateCredential(CredentialParams{
+		RPID:            "example.com",
+		UserID:          []byte{},
+		UserName:        "user@example.com",
+		UserDisplayName: "Test User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(credential.UserID) != 0 {
+		t.Fatalf("user ID = %#v, want empty", credential.UserID)
+	}
+	found, err := m.FindDiscoverableCredential("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.UserID) != 0 {
+		t.Fatalf("stored user ID = %x, want empty", found.UserID)
+	}
+}
+
+func TestMemoryCredentialReplacement(t *testing.T) {
+	m := NewMemory()
+	params := CredentialParams{
+		RPID:            "example.com",
+		UserID:          []byte("user-id"),
+		UserName:        "old@example.com",
+		UserDisplayName: "Old Name",
+	}
+	old, err := m.CreateCredential(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStored := m.credentials[string(old.ID)]
+
+	params.UserName = "new@example.com"
+	params.UserDisplayName = "New Name"
+	replacement, err := m.CreateCredential(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(replacement.ID, old.ID) {
+		t.Fatal("replacement reused the old credential ID")
+	}
+	// Inspecting D is intentional here because this test verifies in-memory
+	// scalar clearing rather than merely the credential's deletion.
+	//nolint:staticcheck
+	if oldStored.privateKey.D.Sign() != 0 {
+		t.Fatal("replaced private key was not zeroed")
+	}
+	if _, err := m.FindCredential(old.ID); !errors.Is(err, ErrCredentialNotFound) {
+		t.Fatalf("old credential lookup error = %v, want ErrCredentialNotFound", err)
+	}
+	found, err := m.FindCredential(replacement.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.UserName != params.UserName || found.UserDisplayName != params.UserDisplayName {
+		t.Fatalf("replacement metadata = %#v, want %#v", found, params)
+	}
+
+	digest := sha256.Sum256([]byte("replacement"))
+	if _, err := m.Sign(old.ID, digest[:]); !errors.Is(err, ErrCredentialNotFound) {
+		t.Fatalf("signing with old ID error = %v, want ErrCredentialNotFound", err)
+	}
+	signature, err := m.Sign(replacement.ID, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ecdsa.VerifyASN1(&replacement.PublicKey, digest[:], signature) {
+		t.Fatal("replacement signature did not verify")
+	}
+}
+
+func TestMemoryCredentialRejectsDifferentUserForRP(t *testing.T) {
+	m := NewMemory()
+	first, err := m.CreateCredential(CredentialParams{RPID: "example.com", UserID: []byte("first")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CreateCredential(CredentialParams{RPID: "example.com", UserID: []byte("second")}); !errors.Is(err, ErrCredentialExists) {
+		t.Fatalf("different-user credential error = %v, want ErrCredentialExists", err)
+	}
+	found, err := m.FindDiscoverableCredential("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(found.ID, first.ID) || !bytes.Equal(found.UserID, []byte("first")) {
+		t.Fatalf("failed creation changed stored credential: %#v", found)
+	}
+
+	other, err := m.CreateCredential(CredentialParams{RPID: "other.example", UserID: []byte("second")})
+	if err != nil {
+		t.Fatalf("different-RP credential: %v", err)
+	}
+	if other.RPID != "other.example" {
+		t.Fatalf("different-RP credential = %#v", other)
+	}
+}
+
+func TestMemoryCredentialCreationIsAtomic(t *testing.T) {
+	m := NewMemory()
+	const workers = 32
+
+	results := make(chan struct {
+		credential Credential
+		err        error
+	}, workers)
+	var group sync.WaitGroup
+	group.Add(workers)
+	for i := range workers {
+		go func() {
+			defer group.Done()
+			credential, err := m.CreateCredential(CredentialParams{
+				RPID:   "example.com",
+				UserID: []byte{byte(i)},
+			})
+			results <- struct {
+				credential Credential
+				err        error
+			}{credential, err}
+		}()
+	}
+	group.Wait()
+	close(results)
+
+	var created Credential
+	successes := 0
+	for result := range results {
+		if result.err == nil {
+			successes++
+			created = result.credential
+			continue
+		}
+		if !errors.Is(result.err, ErrCredentialExists) {
+			t.Fatalf("concurrent creation error = %v, want ErrCredentialExists", result.err)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful creations = %d, want 1", successes)
+	}
+	found, err := m.FindDiscoverableCredential("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(found.ID, created.ID) {
+		t.Fatalf("stored credential ID = %x, created ID = %x", found.ID, created.ID)
+	}
+}
+
+func TestMemoryConcurrentCredentialReplacement(t *testing.T) {
+	m := NewMemory()
+	const workers = 32
+
+	credentials := make(chan Credential, workers)
+	var group sync.WaitGroup
+	group.Add(workers)
+	for range workers {
+		go func() {
+			defer group.Done()
+			credential, err := m.CreateCredential(CredentialParams{
+				RPID:   "example.com",
+				UserID: []byte("same-user"),
+			})
+			if err != nil {
+				t.Errorf("replace credential: %v", err)
+				return
+			}
+			credentials <- credential
+		}()
+	}
+	group.Wait()
+	close(credentials)
+
+	found, err := m.FindDiscoverableCredential("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool, workers)
+	for credential := range credentials {
+		id := string(credential.ID)
+		if seen[id] {
+			t.Fatalf("credential ID %x was returned twice", credential.ID)
+		}
+		seen[id] = true
+		if bytes.Equal(credential.ID, found.ID) {
+			continue
+		}
+		if _, err := m.FindCredential(credential.ID); !errors.Is(err, ErrCredentialNotFound) {
+			t.Fatalf("replaced credential %x lookup error = %v, want ErrCredentialNotFound", credential.ID, err)
+		}
+	}
+	if len(seen) != workers {
+		t.Fatalf("created credentials = %d, want %d", len(seen), workers)
 	}
 }
 
