@@ -5,8 +5,6 @@ import (
 	"io"
 )
 
-const maxAPDUCommandData = 65_535
-
 // Session contains APDU data being read from the wire.
 type Session struct {
 }
@@ -52,23 +50,4 @@ func parseRawCommand(r io.Reader, frameSize uint8) (rawCommand, error) {
 		Header: h,
 		Data:   data,
 	}, nil
-}
-
-type initCommandBody struct {
-	/*
-			 * Encodes the number (Nc) of bytes of command data to follow
-
-		0 bytes denotes Nc=0
-		1 byte with a value from 1 to 255 denotes Nc with the same length
-		3 bytes, the first of which must be 0, denotes Nc in the range 1 to 65 535 (all three bytes may not be zero)
-	*/
-	DataLength [3]byte
-}
-
-type contCommandBody struct {
-}
-
-type response struct {
-	responseData []byte
-	sw1, sw2     byte
 }

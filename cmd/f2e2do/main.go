@@ -62,7 +62,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("open CTAPHID device: %v", err)
 	}
-	defer device.Close()
+	defer func() {
+		if err := device.Close(); err != nil {
+			log.Printf("close CTAPHID device: %v", err)
+		}
+	}()
 
 	hid, err := newHIDClient(newHIDRaw(device))
 	if err != nil {

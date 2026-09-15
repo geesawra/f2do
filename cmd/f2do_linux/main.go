@@ -52,7 +52,9 @@ func main() {
 
 	go func() {
 		l.Infoln("running pprof on localhost:6060")
-		http.ListenAndServe("localhost:6060", nil)
+		if err := http.ListenAndServe("localhost:6060", nil); err != nil {
+			l.Errorln("pprof server:", err)
+		}
 	}()
 
 	authn, err := authenticator.New(safe.NewMemory(), l)
