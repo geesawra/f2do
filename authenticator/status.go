@@ -2,6 +2,7 @@ package authenticator
 
 const (
 	statusInvalidParameter       byte = 0x02
+	statusInvalidLength          byte = 0x03
 	statusCBORUnexpectedType     byte = 0x11
 	statusInvalidCBOR            byte = 0x12
 	statusMissingParameter       byte = 0x14

@@ -64,7 +64,7 @@ func (a *Authenticator) Process(data []byte) (resp []byte, err error) {
 	case CommandClientPIN:
 		return a.clientPIN(data)
 	case CommandReset:
-		return reset()
+		return a.reset(data)
 	default:
 		return nil, fmt.Errorf("unknown command 0x%x", c)
 	}

@@ -70,7 +70,7 @@ when the implementation and relevant tests exist.
 
 ### 6. Implement reset and state clearing — `authenticatorReset` (`0x07`)
 
-- [ ] Implement `authenticatorReset` and complete state clearing.
+- [x] Implement `authenticatorReset` and complete state clearing.
 
 ### 7. Complete CTAPHID integration — `INIT`, `CBOR`, `KEEPALIVE`, `CANCEL`
 
