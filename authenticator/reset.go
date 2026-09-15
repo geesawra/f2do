@@ -12,8 +12,9 @@ func (a *Authenticator) reset(data []byte) ([]byte, error) {
 		return nil, ctapError(statusInvalidLength, fmt.Errorf("reset request contains %d unexpected bytes", len(data)))
 	}
 
-	// User presence succeeds immediately under the MVP exception. Prepare the
+	// User presence succeeds automatically under the MVP exception. Prepare the
 	// replacement agreement key before destructively clearing persistent state.
+	a.userPresence.Wait()
 	protocol2, err := newPINUVAuthProtocol2()
 	if err != nil {
 		return nil, fmt.Errorf("reset PIN/UV auth protocol 2: %w", err)

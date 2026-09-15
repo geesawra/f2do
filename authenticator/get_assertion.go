@@ -66,6 +66,7 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
 	// Steps 1-2: a zero-length parameter probes PIN state; any real parameter
 	// must identify the only PIN/UV protocol advertised by this authenticator.
 	if pinUvAuthPresent && len(pinUvAuthParam) == 0 {
+		a.userPresence.Wait()
 		status, err := a.store.PINState()
 		if err != nil {
 			return nil, fmt.Errorf("read PIN state: %w", err)
@@ -116,13 +117,15 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	// Steps 8-9: user presence is immediate in the MVP. Consuming it also
-	// clears the current token's permissions, while up=false leaves them usable.
+	// Steps 8-9: user presence is granted automatically after a short delay.
+	// Consuming it also clears the current token's permissions, while up=false
+	// leaves them usable.
 	flags := byte(0)
 	if userVerified {
 		flags |= authDataFlagUserVerified
 	}
 	if options.UserPresence {
+		a.userPresence.Wait()
 		if pinUvAuthPresent {
 			if err := a.authorizeGetAssertion(clientDataHash, pinUvAuthParam, rpID, true); err != nil {
 				return nil, err

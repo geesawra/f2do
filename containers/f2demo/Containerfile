@@ -1,0 +1,27 @@
+FROM golang:1.27.1-alpine3.23 AS build
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/f2demo ./cmd/f2demo \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/f2do_linux ./cmd/f2do_linux
+
+FROM alpine:3.23
+
+ARG PUID=1000
+ARG PGID=1000
+
+RUN apk add --no-cache ca-certificates \
+    && addgroup -g "${PGID}" browser \
+    && adduser -D -u "${PUID}" -G browser browser
+
+COPY --from=build /out/f2demo /usr/local/bin/f2demo
+COPY --from=build /out/f2do_linux /usr/local/bin/f2do_linux
+
+USER browser
+
+EXPOSE 8080

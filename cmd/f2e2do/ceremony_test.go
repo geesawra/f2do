@@ -30,7 +30,7 @@ type credentialPublicKey struct {
 // commands are implemented.
 func TestCeremonyProgressionThroughCTAPHID(t *testing.T) {
 	store := safe.NewMemory()
-	a, err := authenticator.New(store, nil)
+	a, err := authenticator.New(store, nil, authenticator.WithUserPresence(authenticator.TimedUserPresence{}))
 	if err != nil {
 		t.Fatal(err)
 	}

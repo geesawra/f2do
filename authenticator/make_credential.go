@@ -92,7 +92,8 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, error) {
 	}
 	if pinUvAuthPresent && len(pinUvAuthParam) == 0 {
 		// Step 1: a zero-length parameter probes whether a PIN is configured.
-		// User interaction succeeds implicitly in the MVP profile.
+		// Automatic user presence keeps browser selection visible for one beat.
+		a.userPresence.Wait()
 		status, err := a.store.PINState()
 		if err != nil {
 			return nil, fmt.Errorf("read PIN state: %w", err)
@@ -178,8 +179,9 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, error) {
 		credential, err := a.store.FindCredential(excluded.ID)
 		switch {
 		case err == nil && credential.RPID == relyingParty.ID:
-			// User presence is implicit for the MVP, but exclusion is deliberately
-			// checked after PIN authorization and before token consumption.
+			// Exclusion is checked after PIN authorization and before token
+			// consumption, but its result is still gated on user presence.
+			a.userPresence.Wait()
 			return nil, makeCredentialError(statusCredentialExcluded, errors.New("credential is present in excludeList"))
 		case err == nil:
 			continue
@@ -190,9 +192,10 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, error) {
 		}
 	}
 
-	// Steps 13-14: built-in UV is unsupported, and the MVP treats user presence
-	// as immediately successful. Reauthorizing here atomically consumes all
-	// token permissions after excludeList has been checked.
+	// Steps 13-14: built-in UV is unsupported. The MVP grants user presence
+	// automatically after a short delay. Reauthorizing here atomically consumes
+	// all token permissions after excludeList has been checked.
+	a.userPresence.Wait()
 	if pinUvAuthPresent {
 		if err := a.authorizeMakeCredential(clientDataHash, pinUvAuthParam, relyingParty.ID, true); err != nil {
 			return nil, err

@@ -462,7 +462,7 @@ func TestClientPINCorrectAttemptResetsRetries(t *testing.T) {
 
 func newTestAuthenticator(t *testing.T, store safe.Safe) *Authenticator {
 	t.Helper()
-	a, err := New(store, nil)
+	a, err := New(store, nil, WithUserPresence(TimedUserPresence{}))
 	if err != nil {
 		t.Fatal(err)
 	}

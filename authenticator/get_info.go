@@ -17,7 +17,7 @@ type getInfoResp struct {
 	Versions           []string                    `cbor:"1,keyasint"`
 	AAGUID             cbor.ByteString             `cbor:"3,keyasint"`
 	Options            map[string]bool             `cbor:"4,keyasint"`
-	PinUvAuthProtocols []uint8                     `cbor:"6,keyasint"`
+	PinUvAuthProtocols []uint64                    `cbor:"6,keyasint"`
 	Transports         []string                    `cbor:"9,keyasint"`
 	Algorithms         []pubKeyCredentialParameter `cbor:"10,keyasint"`
 	MinPINLength       uint8                       `cbor:"13,keyasint"`
@@ -44,10 +44,11 @@ func (a *Authenticator) getInfo() ([]byte, error) {
 		AAGUID:   aaguid,
 		Options: map[string]bool{
 			"rk":             true,
+			"up":             true,
 			"clientPin":      pinStatus.Set,
 			"pinUvAuthToken": true,
 		},
-		PinUvAuthProtocols: []uint8{2},
+		PinUvAuthProtocols: []uint64{2},
 		Transports:         []string{"usb"},
 		Algorithms: []pubKeyCredentialParameter{{
 			Type:      publicKeyCredentialType,

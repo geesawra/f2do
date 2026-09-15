@@ -38,8 +38,8 @@ func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 		response.Algorithms[0].Algorithm != -7 {
 		t.Fatalf("algorithms = %+v, want public-key ES256 only", response.Algorithms)
 	}
-	if !response.Options["rk"] || response.Options["clientPin"] || !response.Options["pinUvAuthToken"] {
-		t.Fatalf("options = %v, want rk and pinUvAuthToken true and clientPin false", response.Options)
+	if !response.Options["rk"] || !response.Options["up"] || response.Options["clientPin"] || !response.Options["pinUvAuthToken"] {
+		t.Fatalf("options = %v, want rk, up, and pinUvAuthToken true and clientPin false", response.Options)
 	}
 	if response.MinPINLength != minimumPINLength {
 		t.Fatalf("minimum PIN length = %d, want %d", response.MinPINLength, minimumPINLength)
@@ -50,6 +50,13 @@ func TestGetInfoAdvertisesTargetProfile(t *testing.T) {
 	}
 	if _, ok := wire[6]; !ok {
 		t.Fatal("GetInfo omitted pinUvAuthProtocols wire key 6")
+	}
+	var protocolsWire any
+	if err := cbor.Unmarshal(wire[6], &protocolsWire); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := protocolsWire.([]any); !ok {
+		t.Fatalf("pinUvAuthProtocols wire value = %T, want CBOR array", protocolsWire)
 	}
 	if _, ok := wire[13]; !ok {
 		t.Fatal("GetInfo omitted minPINLength wire key 13")

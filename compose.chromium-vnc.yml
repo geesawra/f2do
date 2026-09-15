@@ -1,0 +1,76 @@
+name: f2do-chromium-vnc
+
+x-f2do-build: &f2do-build
+  context: .
+  dockerfile: containers/f2demo/Containerfile
+  args:
+    PUID: "${HOST_UID:-1000}"
+    PGID: "${HOST_GID:-1000}"
+
+services:
+  authenticator:
+    build: *f2do-build
+    cap_drop:
+      - ALL
+    command:
+      - /usr/local/bin/f2do_linux
+      - --dummyhcd-device-path
+      - "${F2DO_HIDG:?run through run_chromium_vnc.sh}"
+    devices:
+      - "${F2DO_HIDG}:${F2DO_HIDG}:rwm"
+    security_opt:
+      - no-new-privileges:true
+
+  demo:
+    build: *f2do-build
+    cap_drop:
+      - ALL
+    command:
+      - /usr/local/bin/f2demo
+    environment:
+      LISTEN_ADDR: :8080
+      ORIGIN: http://localhost:8080
+      RP_ID: localhost
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 1s
+      timeout: 1s
+      retries: 15
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:8080"
+      - "0.0.0.0:${VNC_PORT:-5900}:5900"
+      - "0.0.0.0:${NOVNC_PORT:-6080}:6080"
+    security_opt:
+      - no-new-privileges:true
+
+  chromium:
+    build:
+      context: ./containers/chromium-vnc
+      dockerfile: Containerfile
+      args:
+        PUID: "${HOST_UID:-1000}"
+        PGID: "${HOST_GID:-1000}"
+    cap_drop:
+      - ALL
+    depends_on:
+      authenticator:
+        condition: service_started
+      demo:
+        condition: service_healthy
+    devices:
+      - "${F2DO_HIDRAW:?run through run_chromium_vnc.sh}:${F2DO_HIDRAW}:rwm"
+    environment:
+      DISPLAY_DEPTH: "${DISPLAY_DEPTH:-24}"
+      DISPLAY_HEIGHT: "${DISPLAY_HEIGHT:-900}"
+      DISPLAY_WIDTH: "${DISPLAY_WIDTH:-1440}"
+      START_URL: "${START_URL:-http://localhost:8080}"
+    network_mode: service:demo
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 1gb
+    stop_grace_period: 5s
+    volumes:
+      - type: bind
+        source: /run/udev
+        target: /run/udev
+        read_only: true

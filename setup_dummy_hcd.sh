@@ -17,6 +17,8 @@ PRODUCT_ID="0x0105"
 SERIAL_NUMBER="12345678"
 MANUFACTURER="F2Do"
 PRODUCT_DESC="F2Do USB HID"
+DEVICE_WAIT_ATTEMPTS=50
+DEVICE_WAIT_INTERVAL="0.1"
 
 # Configfs mount point
 CONFIGFS_ROOT="/sys/kernel/config"
@@ -30,6 +32,95 @@ CURRENT_UDC=""
 log()  { echo "[setup_dummy_hcd] $*"; }
 die()  { log "ERROR: $*"; exit 1; }
 info() { log "INFO: $*"; }
+
+find_f2do_hidg_device() {
+    local dev_major_minor
+    local dev_file="${CFG_PATH}/functions/hid.usb0/dev"
+
+    [ -r "${dev_file}" ] || return 1
+    read -r dev_major_minor < "${dev_file}"
+    [ -n "${dev_major_minor}" ] || return 1
+
+    printf '/dev/hidg%s\n' "${dev_major_minor##*:}"
+}
+
+find_f2do_hidraw_device() {
+    local expected_hid_id
+    local sys_node
+    local uevent
+
+    expected_hid_id=$(printf 'HID_ID=0003:%08X:%08X' "$((VENDOR_ID))" "$((PRODUCT_ID))")
+    for sys_node in /sys/class/hidraw/hidraw*; do
+        [ -e "${sys_node}" ] || continue
+        uevent="${sys_node}/device/uevent"
+        [ -r "${uevent}" ] || continue
+        if grep -Fqx "${expected_hid_id}" "${uevent}" && \
+           grep -Fqx "HID_UNIQ=${SERIAL_NUMBER}" "${uevent}"; then
+            printf '/dev/%s\n' "$(basename "${sys_node}")"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+wait_for_device_node() {
+    local device="$1"
+    local attempt
+
+    for ((attempt = 0; attempt < DEVICE_WAIT_ATTEMPTS; attempt++)); do
+        [ -c "${device}" ] && return 0
+        sleep "${DEVICE_WAIT_INTERVAL}"
+    done
+
+    return 1
+}
+
+wait_for_f2do_hidraw_device() {
+    local device
+    local attempt
+
+    for ((attempt = 0; attempt < DEVICE_WAIT_ATTEMPTS; attempt++)); do
+        device=$(find_f2do_hidraw_device || true)
+        if [ -n "${device}" ] && [ -c "${device}" ]; then
+            printf '%s\n' "${device}"
+            return 0
+        fi
+        sleep "${DEVICE_WAIT_INTERVAL}"
+    done
+
+    return 1
+}
+
+grant_device_access() {
+    local target_user="${SUDO_USER:-}"
+    local target_group
+    local hidg_device
+    local hidraw_device
+
+    if [ -z "${target_user}" ] || [ "${target_user}" = "root" ]; then
+        info "No non-root sudo user detected; HID device nodes remain root-owned."
+        return
+    fi
+    if ! id "${target_user}" >/dev/null 2>&1; then
+        die "Invoking user ${target_user} does not exist."
+    fi
+    target_group=$(id -gn "${target_user}")
+
+    hidg_device=$(find_f2do_hidg_device) || \
+        die "Could not determine the gadget-side HID device node."
+    wait_for_device_node "${hidg_device}" || \
+        die "Timed out waiting for ${hidg_device}."
+    hidraw_device=$(wait_for_f2do_hidraw_device) || \
+        die "Timed out waiting for the F2Do host-side hidraw device."
+
+    chown "${target_user}:${target_group}" "${hidg_device}" "${hidraw_device}" || \
+        die "Failed to assign HID device nodes to ${target_user}:${target_group}."
+    chmod 0600 "${hidg_device}" "${hidraw_device}" || \
+        die "Failed to set HID device node permissions."
+
+    info "Granted ${target_user}:${target_group} access to ${hidg_device} and ${hidraw_device}."
+}
 
 # ── Step 0: Ensure configfs is mounted ──────────────────────────────────────
 mount_configfs() {
@@ -139,19 +230,7 @@ bind_gadget() {
     # Bind: write UDC name into the gadget's UDC file
     echo "${CURRENT_UDC}" > "${CFG_PATH}/UDC"
 
-    # Make /dev/hidg0 accessible to the user who ran sudo
-    if [ -n "${SUDO_USER:-}" ]; then
-        local dev_major_minor
-        dev_major_minor=$(cat "${CFG_PATH}/functions/hid.usb0/dev" 2>/dev/null)
-        if [ -n "${dev_major_minor}" ]; then
-            local hidg_dev="/dev/hidg${dev_major_minor##*:}"
-            if [ -e "${hidg_dev}" ]; then
-                chown "${SUDO_USER}:${SUDO_USER}" "${hidg_dev}" 2>/dev/null || \
-                    chmod 666 "${hidg_dev}" 2>/dev/null || true
-                info "Made ${hidg_dev} accessible to ${SUDO_USER}."
-            fi
-        fi
-    fi
+    grant_device_access
 
     info "Step 5 done. Gadget bound and active."
 }
@@ -275,7 +354,32 @@ do_status() {
 
     # HID devices
     echo "HID devices:"
-    ls /dev/hidraw* 2>/dev/null || echo "  (none)"
+    local hidraw_device
+    local found_hidraw=false
+    for hidraw_device in /dev/hidraw*; do
+        [ -e "${hidraw_device}" ] || continue
+        ls -l "${hidraw_device}"
+        found_hidraw=true
+    done
+    ${found_hidraw} || echo "  (none)"
+    echo ""
+
+    echo "F2Do HID endpoints:"
+    local hidg_device
+    hidg_device=$(find_f2do_hidg_device || true)
+    hidraw_device=$(find_f2do_hidraw_device || true)
+    if [ -n "${hidg_device}" ] && [ -e "${hidg_device}" ]; then
+        stat -c '  %A %U:%G %n' "${hidg_device}"
+    else
+        echo "  gadget side: (not found)"
+    fi
+    if [ -n "${hidraw_device}" ] && [ -e "${hidraw_device}" ]; then
+        stat -c '  %A %U:%G %n' "${hidraw_device}"
+    elif [ -n "${hidraw_device}" ]; then
+        echo "  host side: ${hidraw_device} (device node missing)"
+    else
+        echo "  host side: (not found)"
+    fi
 }
 
 # ── Main ────────────────────────────────────────────────────────────────────

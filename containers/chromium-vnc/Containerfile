@@ -1,0 +1,34 @@
+FROM alpine:3.23
+
+ARG PUID=1000
+ARG PGID=1000
+
+RUN apk add --no-cache \
+        chromium \
+        dbus \
+        font-noto \
+        novnc \
+        openbox \
+        tini \
+        websockify \
+        x11vnc \
+        xvfb \
+    && addgroup -g "${PGID}" browser \
+    && adduser -D -u "${PUID}" -G browser browser \
+    && mkdir -p /home/browser/.vnc /home/browser/profile /tmp/.X11-unix \
+    && ln -sf vnc.html /usr/share/novnc/index.html \
+    && chmod 1777 /tmp/.X11-unix \
+    && chown -R browser:browser /home/browser
+
+COPY entrypoint.sh /usr/local/bin/chromium-vnc
+
+RUN chmod 0755 /usr/local/bin/chromium-vnc
+
+ENV DISPLAY=:99 \
+    HOME=/home/browser
+
+USER browser
+
+EXPOSE 5900 6080
+
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/chromium-vnc"]
