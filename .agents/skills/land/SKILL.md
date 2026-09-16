@@ -34,7 +34,9 @@ verified result on both `origin/main` and that clean primary checkout.
   clear.
 - Never force push, rewrite history, reset the user's primary checkout, or
   bypass remote permissions or branch protection.
-- Do not read, print, or write private keys, tokens, or other credentials.
+- Do not print, copy, or write private keys, tokens, or other credentials. On
+  an explicit landing request, the SSH fallback may pass candidate private-key
+  paths under `~/.ssh` to `ssh-add`, but it must never display their contents.
 - If any required check fails or cannot be verified, the changes are not
   landed.
 
@@ -68,17 +70,38 @@ Run all commands from the current project worktree.
    ```
 
 3. Verify the SSH agent and the actual source remote without exposing key
-   details:
+   details. If the agent has no loaded identity, attempt to add every regular
+   non-public-key file directly under `~/.ssh`; this supports both standard
+   `id_*` names and user-selected key names without reading key material into
+   the worktree:
 
    ```sh
    test -n "${SSH_AUTH_SOCK:-}"
+   if ! ssh-add -l >/dev/null 2>&1; then
+     key_count=0
+     failed_keys=0
+     for key in "$HOME"/.ssh/*; do
+       [ -f "$key" ] || continue
+       case "$key" in
+         *.pub|*/config|*/known_hosts|*/known_hosts.old|*/authorized_keys|*/authorized_keys2) continue ;;
+       esac
+       key_count=$((key_count + 1))
+       if ! ssh-add "$key" </dev/null >/dev/null 2>&1; then
+         failed_keys=$((failed_keys + 1))
+       fi
+     done
+     test "$key_count" -gt 0
+     test "$failed_keys" -eq 0
+   fi
    ssh-add -l >/dev/null 2>&1
    git ls-remote origin refs/heads/main
    ```
 
    If any of these fail, stop and report that the changes have not landed.
    Use the machine's existing OpenSSH agent; do not switch to HTTPS or create
-   credentials.
+   credentials. Passphrase-protected keys must already be unlockable by the
+   agent or be loaded by the user before invoking Land Changes; do not obtain
+   passphrases through the conversation.
 
 4. Fetch the current destination ref and record the source commit:
 
