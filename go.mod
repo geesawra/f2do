@@ -9,6 +9,7 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.2
 	github.com/google/go-cmp v0.7.0
 	github.com/veraison/go-cose v1.3.0
+	github.com/usbarmory/tamago v1.27.1
 	go.uber.org/zap v1.27.1
 )
 

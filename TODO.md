@@ -93,11 +93,12 @@ The proposed port map and target architecture are documented in
 - [x] Review the unchanged `safe.Safe` contract against the Armory
   implementation before adding target-specific code.
 - [x] Add and map `safe.ErrStorageFull` for finite Armory Safe capacity.
-- [ ] Implement hardware-backed DCP key derivation in the `safe` package.
-- [ ] Add small portable derivation and storage codec tests.
-- [ ] Implement the Armory Mk II `safe.Safe` backend in the `safe` package,
+- [x] Implement hardware-backed DCP key derivation in the `safe` package.
+- [x] Add small portable derivation and storage codec tests.
+- [x] Implement the Armory Mk II `safe.Safe` backend in the `safe` package,
   with `microsd` and `emmc` build-tag selections.
-- [ ] Add the Safe-only TamaGo build probe before bringing up USB.
+- [x] Add the Safe-only TamaGo build probe before bringing up USB.
+- [ ] Run the Safe-only TamaGo build for both `microsd` and `emmc` selections.
 - [ ] Implement the Armory Mk II USB HID adapter and target command.
 - [ ] Build the same CTAP2.1 core against the Tamago adapters.
 - [ ] Verify that selected dependencies and crypto work with Tamago.

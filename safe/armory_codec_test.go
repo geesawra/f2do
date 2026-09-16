@@ -1,0 +1,83 @@
+package safe
+
+import (
+	"bytes"
+	"testing"
+)
+
+func TestArmoryRecordRoundTrip(t *testing.T) {
+	state := newArmoryPersistentState()
+	state.pinSet = true
+	copy(state.pinHash[:], bytes.Repeat([]byte{0x42}, PINHashSize))
+	state.credentials[0] = armoryCredentialRecord{
+		used:            true,
+		id:              [credentialIDSize]byte{1, 2, 3},
+		rpID:            "example.com",
+		userID:          []byte("user"),
+		userName:        "alice",
+		userDisplayName: "Alice",
+		counter:         7,
+	}
+
+	encoded, err := encodeArmoryRecord(state)
+	if err != nil {
+		t.Fatalf("encodeArmoryRecord() error = %v", err)
+	}
+	decoded, err := decodeArmoryRecord(encoded)
+	if err != nil {
+		t.Fatalf("decodeArmoryRecord() error = %v", err)
+	}
+	if decoded.pinSet != state.pinSet ||
+		decoded.pinHash != state.pinHash ||
+		decoded.retries != state.retries ||
+		decoded.credentials[0].rpID != state.credentials[0].rpID ||
+		!bytes.Equal(decoded.credentials[0].userID, state.credentials[0].userID) ||
+		decoded.credentials[0].counter != state.credentials[0].counter {
+		t.Fatalf("decoded state does not match original: %#v", decoded)
+	}
+}
+
+func TestArmoryRecordRejectsCorruption(t *testing.T) {
+	encoded, err := encodeArmoryRecord(newArmoryPersistentState())
+	if err != nil {
+		t.Fatalf("encodeArmoryRecord() error = %v", err)
+	}
+	encoded[armoryRecordHeaderSize] ^= 1
+	if _, err := decodeArmoryRecord(encoded); err == nil {
+		t.Fatal("decodeArmoryRecord() accepted a corrupt payload")
+	}
+}
+
+func TestArmoryRecordRecognizesMissingState(t *testing.T) {
+	if _, err := decodeArmoryRecord(make([]byte, armoryRecordSize)); err != errArmoryRecordMissing {
+		t.Fatalf("decodeArmoryRecord() error = %v, want %v", err, errArmoryRecordMissing)
+	}
+}
+
+func TestArmoryDerivationIsDeterministicAndDomainSeparated(t *testing.T) {
+	seed := bytes.Repeat([]byte{0xa5}, 32)
+	firstID := bytes.Repeat([]byte{1}, credentialIDSize)
+	secondID := bytes.Repeat([]byte{2}, credentialIDSize)
+
+	first, err := deriveArmoryPrivateKey(seed, firstID)
+	if err != nil {
+		t.Fatalf("deriveArmoryPrivateKey() error = %v", err)
+	}
+	repeat, err := deriveArmoryPrivateKey(seed, firstID)
+	if err != nil {
+		t.Fatalf("deriveArmoryPrivateKey() repeat error = %v", err)
+	}
+	other, err := deriveArmoryPrivateKey(seed, secondID)
+	if err != nil {
+		t.Fatalf("deriveArmoryPrivateKey() other error = %v", err)
+	}
+	if first.D.Cmp(repeat.D) != 0 {
+		t.Fatal("derivation was not deterministic")
+	}
+	if first.D.Cmp(other.D) == 0 {
+		t.Fatal("credential IDs were not domain separated")
+	}
+	if !first.PublicKey.Curve.IsOnCurve(first.PublicKey.X, first.PublicKey.Y) {
+		t.Fatal("derived public key is not on P-256")
+	}
+}

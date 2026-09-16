@@ -74,11 +74,13 @@ not begin until the Safe and key-derivation gates are complete.
 
 Start with a target-only Safe build probe, before bringing up USB:
 
-1. imports the USB Armory Mk II board package;
-2. initializes the DCP and records the hardware-key status;
+1. imports the USB Armory Mk II board package through the selected storage
+   build tag;
+2. references the `safe.NewArmory` constructor and the target `zap` path;
 3. compiles the `safe` package and its cryptographic dependencies with the
    pinned `GOOS=tamago` toolchain; and
-4. exercises key derivation and Safe initialization without touching USB.
+4. leaves actual Safe initialization to the target firmware once its reserved
+   storage region has been selected.
 
 The repository's Nix shell already packages TamaGo and the matching compiler
 for Linux. The first target build should use the existing `TAMAGO` and
@@ -166,8 +168,9 @@ proceeding.
 ### 2. Implement Armory Safe storage in the existing `safe` package
 
 Add the Armory implementation directly to `safe`, for example in
-target-constrained `armory*.go` files. The target command will construct it
-through a constructor in `safe` and pass it to the unchanged authenticator.
+target-constrained `armory*.go` files. The target firmware will construct it
+through a constructor in `safe` and pass it to the unchanged authenticator
+after the storage layout is selected.
 
 Select the backing medium at compile time:
 
@@ -177,8 +180,9 @@ Select the backing medium at compile time:
 
 Both board objects expose the same raw block API, so there is no runtime
 medium-selection abstraction and no need to maintain two storage
-implementations. The build-tag files should only select the board object and
-the reserved region; the Safe logic and record format remain shared.
+implementations. The build-tag files select only the board object; the target
+firmware passes the reserved record LBA after the image layout is defined. The
+Safe logic and record format remain shared.
 
 The target implementation should keep its state machine and storage codec
 separate inside the existing package. A private test seam for block reads and
@@ -187,7 +191,7 @@ writes is acceptable, but it must not become a second public Safe interface.
 The persistent backend must cover:
 
 - PIN hash, configured state, retries, and permanent/temporary blocking state;
-- credential IDs, RP IDs, user metadata, and public keys;
+- credential IDs, RP IDs, user metadata, and reproducible public keys;
 - DCP-derived credential keys without persisting private-key material;
 - the atomic signature counter;
 - token state that should remain ephemeral rather than being persisted; and
@@ -196,13 +200,20 @@ The persistent backend must cover:
 For this MVP/toy, use one small, versioned fixed-size record in a reserved
 region. Include a magic value, format version, payload length, and checksum;
 reject a missing or corrupt record rather than adding a journal or recovery
-scheme. Each build tag must reserve a region that cannot overlap that
-medium's boot image.
+scheme. The target constructor requires the reserved record LBA explicitly;
+the firmware must not choose a default that could overlap that medium's boot
+image, partition table, or filesystem.
 
 For this MVP/toy, the fixed record checksum is sufficient; do not add a
 journal, rollback scheme, or additional encryption layer unless the target
 requires it. The DCP-derived root must never be replaced by a fixed or
 checked-in development secret.
+
+The repository does not yet define the Armory image or partition layout. The
+target `safe.NewArmory` constructor therefore requires its record LBA from the
+firmware caller instead of guessing one. Before the target command initializes
+the Safe, document a reserved region for each selected medium and verify that
+it does not overlap boot data or a mounted filesystem.
 
 ### 3. Isolate remaining platform services
 
