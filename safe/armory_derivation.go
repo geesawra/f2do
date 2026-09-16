@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math/big"
 )
 
@@ -33,19 +34,16 @@ func deriveArmoryPrivateKey(seed, credentialID []byte) (*ecdsa.PrivateKey, error
 
 		d := new(big.Int).SetBytes(hash.Sum(nil))
 		if d.Sign() != 0 && d.Cmp(order) < 0 {
-			x, y := curve.ScalarBaseMult(d.Bytes())
-			return &ecdsa.PrivateKey{
-				PublicKey: ecdsa.PublicKey{
-					Curve: curve,
-					X:     x,
-					Y:     y,
-				},
-				D: d,
-			}, nil
+			raw := d.FillBytes(make([]byte, (curve.Params().BitSize+7)/8))
+			key, err := ecdsa.ParseRawPrivateKey(curve, raw)
+			if err != nil {
+				return nil, fmt.Errorf("parse derived private key: %w", err)
+			}
+			return key, nil
 		}
 		if counter == ^uint32(0) {
 			break
 		}
 	}
-	return nil, errors.New("Armory key derivation exhausted")
+	return nil, errors.New("armory key derivation exhausted")
 }

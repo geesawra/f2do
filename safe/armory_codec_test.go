@@ -2,6 +2,8 @@ package safe
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"strings"
 	"testing"
 )
@@ -99,13 +101,25 @@ func TestArmoryDerivationIsDeterministicAndDomainSeparated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("deriveArmoryPrivateKey() other error = %v", err)
 	}
-	if first.D.Cmp(repeat.D) != 0 {
+	firstPublic, err := first.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode first public key: %v", err)
+	}
+	repeatPublic, err := repeat.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode repeated public key: %v", err)
+	}
+	otherPublic, err := other.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("encode other public key: %v", err)
+	}
+	if !bytes.Equal(firstPublic, repeatPublic) {
 		t.Fatal("derivation was not deterministic")
 	}
-	if first.D.Cmp(other.D) == 0 {
+	if bytes.Equal(firstPublic, otherPublic) {
 		t.Fatal("credential IDs were not domain separated")
 	}
-	if !first.PublicKey.Curve.IsOnCurve(first.PublicKey.X, first.PublicKey.Y) {
-		t.Fatal("derived public key is not on P-256")
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), firstPublic); err != nil {
+		t.Fatalf("derived public key is invalid: %v", err)
 	}
 }
