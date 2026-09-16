@@ -502,6 +502,23 @@ func TestMakeCredentialStorageFailureConsumesToken(t *testing.T) {
 	}
 }
 
+func TestMakeCredentialStorageFullErrorMapsToKeyStoreFull(t *testing.T) {
+	store := safe.NewMemory()
+	a := newTestAuthenticator(t, store)
+	a.store = &createCredentialErrorSafe{
+		Safe: store,
+		err:  safe.ErrStorageFull,
+	}
+
+	if _, status := processMakeCredentialRequest(t, a, validMakeCredentialRequest(
+		bytes.Repeat([]byte{0x78}, sha256.Size),
+		"example.com",
+		[]byte("user"),
+	)); status != statusKeyStoreFull {
+		t.Fatalf("status = 0x%02x, want 0x%02x", status, statusKeyStoreFull)
+	}
+}
+
 func TestMakeCredentialCOSECoordinatesArePadded(t *testing.T) {
 	curve := elliptic.P256()
 	var publicKey ecdsa.PublicKey
@@ -675,4 +692,13 @@ type authorizeErrorSafe struct {
 
 func (s *authorizeErrorSafe) AuthorizePINToken([]byte, []byte, safe.TokenPermission, string, bool) error {
 	return s.err
+}
+
+type createCredentialErrorSafe struct {
+	safe.Safe
+	err error
+}
+
+func (s *createCredentialErrorSafe) CreateCredential(safe.CredentialParams) (safe.Credential, error) {
+	return safe.Credential{}, s.err
 }

@@ -35,6 +35,8 @@ var (
 	// ErrCredentialExists indicates that an RP already has a credential for a
 	// different user account, which violates the MVP credential constraint.
 	ErrCredentialExists = errors.New("credential already exists")
+	// ErrStorageFull indicates that the Safe cannot store another credential.
+	ErrStorageFull = errors.New("safe storage full")
 	// ErrCounterOverflow indicates that a signature counter cannot be
 	// incremented further.
 	ErrCounterOverflow = errors.New("signature counter overflow")
@@ -113,7 +115,8 @@ type PINStore interface {
 // credentials.
 type CredentialStore interface {
 	// CreateCredential generates and stores an ES256 credential. It replaces
-	// an existing credential for the same RP and user account atomically.
+	// an existing credential for the same RP and user account atomically. It
+	// returns ErrStorageFull when the backend cannot store another credential.
 	CreateCredential(params CredentialParams) (Credential, error)
 	// FindCredential looks up a credential by credential ID.
 	FindCredential(id []byte) (Credential, error)

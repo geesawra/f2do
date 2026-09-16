@@ -74,20 +74,31 @@ when the implementation and relevant tests exist.
 
 ### 7. Complete CTAPHID integration — `INIT`, `CBOR`, `KEEPALIVE`, `CANCEL`
 
-- [ ] Complete the CTAPHID path required by the browser E2E flow, including
+- [x] Complete the CTAPHID path required by the browser E2E flow, including
   timeout, cancellation, concurrency, and CTAPHID/CTAP2 error separation.
 
 ### 8. Verify the vertical slice
 
-- [ ] Add protocol-vector, negative, fuzz, and signature-verification tests.
-- [ ] Demonstrate registration and login through Linux `dummy_hcd` with a
+- [x] Add protocol-vector, negative, fuzz, and signature-verification tests.
+- [x] Demonstrate registration and login through Linux `dummy_hcd` with a
   real browser and relying party.
 
-## Tamago adaptation — secondary priority
+## Tamago adaptation — active track
 
-- [ ] Identify the platform boundaries for USB, timers, entropy, storage, and
-  logging.
-- [ ] Implement Tamago-compatible adapters behind those interfaces.
+The proposed port map and target architecture are documented in
+[`TAMAGO.md`](TAMAGO.md).
+
+- [x] Identify and document the platform boundaries for USB, timers, entropy,
+  storage, and logging.
+- [x] Review the unchanged `safe.Safe` contract against the Armory
+  implementation before adding target-specific code.
+- [x] Add and map `safe.ErrStorageFull` for finite Armory Safe capacity.
+- [ ] Implement hardware-backed DCP key derivation in the `safe` package.
+- [ ] Add small portable derivation and storage codec tests.
+- [ ] Implement the Armory Mk II `safe.Safe` backend in the `safe` package,
+  with `microsd` and `emmc` build-tag selections.
+- [ ] Add the Safe-only TamaGo build probe before bringing up USB.
+- [ ] Implement the Armory Mk II USB HID adapter and target command.
 - [ ] Build the same CTAP2.1 core against the Tamago adapters.
 - [ ] Verify that selected dependencies and crypto work with Tamago.
 - [ ] Demonstrate that the protocol code and call paths remain substantially
@@ -99,6 +110,7 @@ when the implementation and relevant tests exist.
 - [ ] Add `authenticatorGetNextAssertion` for multiple applicable credentials.
 - [ ] Add credential management if needed for the demonstration.
 - [ ] Add `hmac-secret` only with complete credential-bound extension support.
+- [ ] Add an optional host-side `lib/weblog` bridge for real-time target logs.
 
 ## Explicitly out of scope
 
