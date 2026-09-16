@@ -77,6 +77,8 @@ Run all commands from the current project worktree.
 
    ```sh
    test -n "${SSH_AUTH_SOCK:-}"
+   origin_key="$HOME/.ssh/id_geesawra"
+   test -f "$origin_key"
    if ! ssh-add -l >/dev/null 2>&1; then
      key_count=0
      failed_keys=0
@@ -94,11 +96,13 @@ Run all commands from the current project worktree.
      test "$failed_keys" -eq 0
    fi
    ssh-add -l >/dev/null 2>&1
-   git ls-remote origin refs/heads/main
+   GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+     git ls-remote origin refs/heads/main
    ```
 
    If any of these fail, stop and report that the changes have not landed.
-   Use the machine's existing OpenSSH agent; do not switch to HTTPS or create
+   Use the machine's existing OpenSSH agent and the explicit
+   `~/.ssh/id_geesawra` identity for `origin`; do not switch to HTTPS or create
    credentials. Passphrase-protected keys must already be unlockable by the
    agent or be loaded by the user before invoking Land Changes; do not obtain
    passphrases through the conversation.
@@ -200,7 +204,8 @@ Immediately before pushing, repeat the SSH remote check and destination fetch:
 
 ```sh
 ssh-add -l >/dev/null 2>&1
-git fetch --prune origin main
+GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+  git fetch --prune origin main
 origin_commit="$(git rev-parse origin/main)"
 git merge-base --is-ancestor "$origin_commit" "$integration_commit"
 ```
@@ -209,7 +214,8 @@ If the ancestry check fails, return to the integration step and rerun every
 required check. Otherwise publish without force:
 
 ```sh
-git push origin "$integration_commit:refs/heads/main"
+GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+  git push origin "$integration_commit:refs/heads/main"
 git push local "$integration_commit:refs/heads/main"
 ```
 
@@ -221,7 +227,8 @@ never compensate with a force push or by changing branch protection.
 Verify both destinations and the primary checkout after the pushes:
 
 ```sh
-test "$(git ls-remote origin refs/heads/main | awk '{print $1}')" = "$integration_commit"
+test "$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+  git ls-remote origin refs/heads/main | awk '{print $1}')" = "$integration_commit"
 test "$(git -C "$primary_dir" rev-parse refs/heads/main)" = "$integration_commit"
 test "$(git -C "$primary_dir" rev-parse HEAD)" = "$integration_commit"
 test -z "$(git -C "$primary_dir" status --porcelain=v1 --untracked-files=all)"
