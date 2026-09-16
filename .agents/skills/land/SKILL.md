@@ -96,7 +96,7 @@ Run all commands from the current project worktree.
      test "$failed_keys" -eq 0
    fi
    ssh-add -l >/dev/null 2>&1
-   GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+   GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
      git ls-remote origin refs/heads/main
    ```
 
@@ -110,7 +110,8 @@ Run all commands from the current project worktree.
 4. Fetch the current destination ref and record the source commit:
 
    ```sh
-   git fetch --prune origin main
+   GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+     git fetch --prune origin main
    git fetch local main
    source_commit="$(git rev-parse HEAD)"
    origin_commit="$(git rev-parse origin/main)"
@@ -204,7 +205,7 @@ Immediately before pushing, repeat the SSH remote check and destination fetch:
 
 ```sh
 ssh-add -l >/dev/null 2>&1
-GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
   git fetch --prune origin main
 origin_commit="$(git rev-parse origin/main)"
 git merge-base --is-ancestor "$origin_commit" "$integration_commit"
@@ -214,7 +215,7 @@ If the ancestry check fails, return to the integration step and rerun every
 required check. Otherwise publish without force:
 
 ```sh
-GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
   git push origin "$integration_commit:refs/heads/main"
 git push local "$integration_commit:refs/heads/main"
 ```
@@ -227,7 +228,7 @@ never compensate with a force push or by changing branch protection.
 Verify both destinations and the primary checkout after the pushes:
 
 ```sh
-test "$(GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
+test "$(GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i $origin_key" \
   git ls-remote origin refs/heads/main | awk '{print $1}')" = "$integration_commit"
 test "$(git -C "$primary_dir" rev-parse refs/heads/main)" = "$integration_commit"
 test "$(git -C "$primary_dir" rev-parse HEAD)" = "$integration_commit"
