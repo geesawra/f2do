@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	armoryCredentialSeed = "f2do dcp credential v1"
+	armoryCredentialSeed  = "f2do dcp credential v1"
+	armoryRecordBlockSize = 512
 )
 
 type armorySafe struct {
@@ -32,15 +33,11 @@ type armorySafe struct {
 }
 
 // NewArmory initializes the DCP and the selected Armory storage medium, then
-// loads the persistent Safe state. recordLBA must identify a reserved region
-// in the image layout. The logger receives target diagnostics, including the
-// development-only warning for the DCP test key.
+// loads the persistent Safe state at recordLBA. The logger receives target
+// diagnostics, including the development-only warning for the DCP test key.
 func NewArmory(logger *zap.SugaredLogger, recordLBA int) (Safe, error) {
 	if logger == nil {
 		logger = zap.NewNop().Sugar()
-	}
-	if recordLBA < 0 {
-		return nil, errors.New("Safe record LBA cannot be negative")
 	}
 	if armoryMedium == nil {
 		return nil, errors.New("select exactly one Armory storage tag: microsd or emmc")
@@ -60,8 +57,8 @@ func NewArmory(logger *zap.SugaredLogger, recordLBA int) (Safe, error) {
 	}
 
 	info := armoryMedium.Info()
-	if info.BlockSize <= 0 || armoryRecordSize%info.BlockSize != 0 {
-		return nil, fmt.Errorf("unsupported %s block size %d", armoryMediumName, info.BlockSize)
+	if info.BlockSize != armoryRecordBlockSize {
+		return nil, fmt.Errorf("unsupported %s block size %d, want %d", armoryMediumName, info.BlockSize, armoryRecordBlockSize)
 	}
 	recordBlocks := armoryRecordSize / info.BlockSize
 	if recordBlocks > info.Blocks || recordLBA > info.Blocks-recordBlocks {

@@ -88,6 +88,7 @@ when the implementation and relevant tests exist.
 The proposed port map and target architecture are documented in
 [`TAMAGO.md`](TAMAGO.md).
 
+- [x] Add an `aarch64-darwin` Nix development shell for host tests.
 - [x] Identify and document the platform boundaries for USB, timers, entropy,
   storage, and logging.
 - [x] Review the unchanged `safe.Safe` contract against the Armory
@@ -98,7 +99,7 @@ The proposed port map and target architecture are documented in
 - [x] Implement the Armory Mk II `safe.Safe` backend in the `safe` package,
   with `microsd` and `emmc` build-tag selections.
 - [x] Add the Safe-only TamaGo build probe before bringing up USB.
-- [ ] Run the Safe-only TamaGo build for both `microsd` and `emmc` selections.
+- [x] Run the Safe-only TamaGo build for both `microsd` and `emmc` selections.
 - [ ] Implement the Armory Mk II USB HID adapter and target command.
 - [ ] Build the same CTAP2.1 core against the Tamago adapters.
 - [ ] Verify that selected dependencies and crypto work with Tamago.

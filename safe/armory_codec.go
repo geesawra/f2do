@@ -1,15 +1,17 @@
 package safe
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"hash/crc32"
+	"unicode/utf8"
 )
 
 const (
 	armoryRecordMagic      = "F2DO"
-	armoryRecordVersion    = 1
+	armoryRecordVersion    = 2
 	armoryRecordSize       = 4 * 1024
 	armoryRecordHeaderSize = 12
 	armoryMaxCredentials   = 4
@@ -22,6 +24,7 @@ const (
 var (
 	errArmoryRecordMissing = errors.New("armory Safe record is uninitialized")
 	errArmoryRecordInvalid = errors.New("armory Safe record is invalid")
+	errArmoryStateInvalid  = errors.New("armory Safe state is invalid")
 )
 
 type armoryCredentialRecord struct {
@@ -50,10 +53,10 @@ type armoryWireState struct {
 
 type armoryWireCredential struct {
 	ID              []byte `json:"i"`
-	RPID            string `json:"r"`
+	RPID            []byte `json:"r"`
 	UserID          []byte `json:"u,omitempty"`
-	UserName        string `json:"n,omitempty"`
-	UserDisplayName string `json:"d,omitempty"`
+	UserName        []byte `json:"n,omitempty"`
+	UserDisplayName []byte `json:"d,omitempty"`
 	Counter         uint32 `json:"c"`
 }
 
@@ -62,6 +65,9 @@ func newArmoryPersistentState() armoryPersistentState {
 }
 
 func encodeArmoryRecord(state armoryPersistentState) ([]byte, error) {
+	if err := validateArmoryPersistentState(state); err != nil {
+		return nil, err
+	}
 	wire := armoryWireState{
 		PINSet:  state.pinSet,
 		Retries: state.retries,
@@ -79,10 +85,10 @@ func encodeArmoryRecord(state armoryPersistentState) ([]byte, error) {
 		}
 		wire.Credentials = append(wire.Credentials, armoryWireCredential{
 			ID:              cloneBytes(credential.id[:]),
-			RPID:            credential.rpID,
+			RPID:            []byte(credential.rpID),
 			UserID:          cloneBytes(credential.userID),
-			UserName:        credential.userName,
-			UserDisplayName: credential.userDisplayName,
+			UserName:        []byte(credential.userName),
+			UserDisplayName: []byte(credential.userDisplayName),
 			Counter:         credential.counter,
 		})
 	}
@@ -114,18 +120,26 @@ func decodeArmoryRecord(record []byte) (armoryPersistentState, error) {
 	payloadLength := int(binary.LittleEndian.Uint16(record[6:8]))
 	if string(record[:len(armoryRecordMagic)]) != armoryRecordMagic ||
 		record[4] != armoryRecordVersion ||
+		record[5] != 0 ||
 		payloadLength == 0 ||
 		payloadLength > armoryRecordSize-armoryRecordHeaderSize {
 		return armoryPersistentState{}, errArmoryRecordInvalid
 	}
 
 	payload := record[armoryRecordHeaderSize : armoryRecordHeaderSize+payloadLength]
+	if !allZero(record[armoryRecordHeaderSize+payloadLength:]) {
+		return armoryPersistentState{}, errArmoryRecordInvalid
+	}
 	if binary.LittleEndian.Uint32(record[8:12]) != crc32.ChecksumIEEE(payload) {
 		return armoryPersistentState{}, errArmoryRecordInvalid
 	}
 
 	var wire armoryWireState
 	if err := json.Unmarshal(payload, &wire); err != nil {
+		return armoryPersistentState{}, errArmoryRecordInvalid
+	}
+	canonical, err := json.Marshal(wire)
+	if err != nil || !bytes.Equal(payload, canonical) {
 		return armoryPersistentState{}, errArmoryRecordInvalid
 	}
 	if (wire.PINSet && len(wire.PINHash) != PINHashSize) ||
@@ -146,26 +160,61 @@ func decodeArmoryRecord(record []byte) (armoryPersistentState, error) {
 		if len(wireCredential.ID) != credentialIDSize {
 			return armoryPersistentState{}, errArmoryRecordInvalid
 		}
+		if !utf8.Valid(wireCredential.RPID) ||
+			!utf8.Valid(wireCredential.UserName) ||
+			!utf8.Valid(wireCredential.UserDisplayName) {
+			return armoryPersistentState{}, errArmoryRecordInvalid
+		}
 		copy(credential.id[:], wireCredential.ID)
-		credential.rpID = wireCredential.RPID
+		credential.rpID = string(wireCredential.RPID)
 		credential.userID = cloneBytes(wireCredential.UserID)
-		credential.userName = wireCredential.UserName
-		credential.userDisplayName = wireCredential.UserDisplayName
+		credential.userName = string(wireCredential.UserName)
+		credential.userDisplayName = string(wireCredential.UserDisplayName)
 		credential.counter = wireCredential.Counter
 		if err := validateArmoryCredentialRecord(*credential); err != nil {
 			return armoryPersistentState{}, errArmoryRecordInvalid
 		}
 	}
+	if err := validateArmoryPersistentState(state); err != nil {
+		return armoryPersistentState{}, errArmoryRecordInvalid
+	}
 	return state, nil
+}
+
+func validateArmoryPersistentState(state armoryPersistentState) error {
+	if state.retries > DefaultPINRetries ||
+		(!state.pinSet && (state.retries != DefaultPINRetries || !allZero(state.pinHash[:]))) {
+		return errArmoryStateInvalid
+	}
+
+	for i, credential := range state.credentials {
+		if !credential.used {
+			continue
+		}
+		if err := validateArmoryCredentialRecord(credential); err != nil {
+			return err
+		}
+		for j := 0; j < i; j++ {
+			previous := state.credentials[j]
+			if previous.used &&
+				(bytes.Equal(previous.id[:], credential.id[:]) || previous.rpID == credential.rpID) {
+				return errArmoryStateInvalid
+			}
+		}
+	}
+	return nil
 }
 
 func validateArmoryCredentialRecord(credential armoryCredentialRecord) error {
 	if !credential.used ||
 		allZero(credential.id[:]) ||
 		credential.rpID == "" ||
+		!utf8.ValidString(credential.rpID) ||
 		len(credential.rpID) > armoryMaxRPID ||
 		len(credential.userID) > armoryMaxUserID ||
+		!utf8.ValidString(credential.userName) ||
 		len(credential.userName) > armoryMaxUserName ||
+		!utf8.ValidString(credential.userDisplayName) ||
 		len(credential.userDisplayName) > armoryMaxDisplayName {
 		return ErrInvalidCredential
 	}

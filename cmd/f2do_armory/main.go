@@ -8,7 +8,7 @@ import (
 	"github.com/geesawra/f2do/safe"
 )
 
-var _ = safe.NewArmory
+const armoryRecordLBA = (50_000_000 + 512 - 1) / 512
 
 func main() {
 	logger, err := zap.NewDevelopment()
@@ -19,6 +19,17 @@ func main() {
 		_ = logger.Sync()
 	}()
 
-	logger.Info("Armory Safe target build probe")
+	store, err := safe.NewArmory(logger.Sugar(), armoryRecordLBA)
+	if err != nil {
+		logger.Fatal("initialize Armory Safe", zap.Error(err))
+	}
+	status, err := store.PINState()
+	if err != nil {
+		logger.Fatal("read Armory Safe state", zap.Error(err))
+	}
+	logger.Info("Armory Safe initialized",
+		zap.Bool("pin_set", status.Set),
+		zap.Uint8("pin_retries", status.Retries),
+	)
 	select {}
 }

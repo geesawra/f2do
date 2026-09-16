@@ -79,14 +79,14 @@ Start with a target-only Safe build probe, before bringing up USB:
 2. references the `safe.NewArmory` constructor and the target `zap` path;
 3. compiles the `safe` package and its cryptographic dependencies with the
    pinned `GOOS=tamago` toolchain; and
-4. leaves actual Safe initialization to the target firmware once its reserved
-   storage region has been selected.
+4. when run on the target, initializes the Safe without bringing up USB.
 
-The repository's Nix shell already packages TamaGo and the matching compiler
-for Linux. The first target build should use the existing `TAMAGO` and
-`GOOSPKG` environment variables, `GOOS=tamago`, `GOARCH=arm`, `GOARM=7`, and
-`CGO_ENABLED=0`. The probe should be buildable with either the `microsd` or
-`emmc` storage tag. Image packaging (`.imx`) is a later step.
+The repository's Nix shell packages TamaGo and the matching compiler for
+Linux and Apple Silicon Darwin. The first target build should use the
+existing `TAMAGO` and `GOOSPKG` environment variables, `GOOS=tamago`,
+`GOARCH=arm`, `GOARM=7`, and `CGO_ENABLED=0`. The probe should be buildable
+with either the `microsd` or `emmc` storage tag. Image packaging (`.imx`) is a
+later step.
 
 This probe is important because the target build must decide, with evidence,
 whether the current standard-library crypto, CBOR, COSE, and logging
@@ -180,9 +180,8 @@ Select the backing medium at compile time:
 
 Both board objects expose the same raw block API, so there is no runtime
 medium-selection abstraction and no need to maintain two storage
-implementations. The build-tag files select only the board object; the target
-firmware passes the reserved record LBA after the image layout is defined. The
-Safe logic and record format remain shared.
+implementations. The build-tag files select only the board object; the shared
+Safe logic and record format remain the same for both media.
 
 The target implementation should keep its state machine and storage codec
 separate inside the existing package. A private test seam for block reads and
@@ -200,20 +199,21 @@ The persistent backend must cover:
 For this MVP/toy, use one small, versioned fixed-size record in a reserved
 region. Include a magic value, format version, payload length, and checksum;
 reject a missing or corrupt record rather than adding a journal or recovery
-scheme. The target constructor requires the reserved record LBA explicitly;
-the firmware must not choose a default that could overlap that medium's boot
-image, partition table, or filesystem.
+scheme. The record starts at the first 512-byte card LBA at or after 50 MB.
+The caller supplies this constant to `safe.NewArmory`:
+
+```text
+const armoryRecordLBA = ceil(50,000,000 / 512) = 97,657
+```
+
+This is a hard layout rule for both media. The target must keep the firmware
+image below that offset and leave the fixed record region unallocated by any
+filesystem.
 
 For this MVP/toy, the fixed record checksum is sufficient; do not add a
 journal, rollback scheme, or additional encryption layer unless the target
 requires it. The DCP-derived root must never be replaced by a fixed or
 checked-in development secret.
-
-The repository does not yet define the Armory image or partition layout. The
-target `safe.NewArmory` constructor therefore requires its record LBA from the
-firmware caller instead of guessing one. Before the target command initializes
-the Safe, document a reserved region for each selected medium and verify that
-it does not overlap boot data or a mounted filesystem.
 
 ### 3. Isolate remaining platform services
 

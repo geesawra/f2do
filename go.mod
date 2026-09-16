@@ -1,6 +1,6 @@
 module github.com/geesawra/f2do
 
-go 1.27.0
+go 1.27.1
 
 require (
 	filippo.io/passkey v0.0.0-20260823133140-f9183523f3d8

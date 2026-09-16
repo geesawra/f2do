@@ -23,10 +23,18 @@
       linuxSystems = builtins.filter
         (system: nixpkgs.lib.hasSuffix "-linux" system)
         (import systems);
-      eachSystem = nixpkgs.lib.genAttrs linuxSystems;
+      # nixpkgs-unstable currently drops x86_64-darwin. Keep the host shell
+      # available on Apple Silicon without making the whole flake fail while
+      # evaluating an unsupported Darwin package set.
+      darwinSystems = builtins.filter
+        (system: system == "aarch64-darwin")
+        (import systems);
+      eachSystem = nixpkgs.lib.genAttrs (linuxSystems ++ darwinSystems);
 
       packagesFor = system:
         let
+          isTargetHost = nixpkgs.lib.hasSuffix "-linux" system ||
+            system == "aarch64-darwin";
           pkgs = import nixpkgs { inherit system; };
           goPkgs = import nixpkgs-go { inherit system; };
           goVersion = "1.27.1";
@@ -99,19 +107,23 @@
               cp -a ./. "$out/"
             '';
           };
+          targetPackages = if isTargetHost then {
+            tamago = tamagoCommand;
+            tamago-go = tamagoGo;
+          } else {};
         in
         {
           default = go;
           go_1_27 = go;
-          tamago = tamagoCommand;
-          tamago-go = tamagoGo;
-        };
+        } // targetPackages;
     in
     {
       packages = eachSystem packagesFor;
 
       devShells = eachSystem (system:
         let
+          isTargetHost = nixpkgs.lib.hasSuffix "-linux" system ||
+            system == "aarch64-darwin";
           pkgs = import nixpkgs { inherit system; };
           tools = self.packages.${system};
         in
@@ -123,6 +135,7 @@
               pkgs.just
               pkgs.golangci-lint
               pkgs.gotools
+            ] ++ nixpkgs.lib.optionals isTargetHost [
               tools.tamago
               tools.tamago-go
             ];
@@ -132,6 +145,7 @@
             shellHook = ''
               export PATH="${tools.go_1_27}/bin:$PATH"
               export GOTOOLCHAIN=local
+            '' + nixpkgs.lib.optionalString isTargetHost ''
               export TAMAGO="${tools.tamago-go}/bin/go"
               export GOOSPKG="github.com/usbarmory/tamago"
             '';
