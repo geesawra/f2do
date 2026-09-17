@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+#
+# Build the USB armory Mk II image.  The same script is copied into the
+# packaging container so the host fallback and the canonical container path
+# cannot silently diverge.
+set -euo pipefail
+
+die() {
+	echo "tamago-image: $*" >&2
+	exit 1
+}
+
+warn() {
+	echo "tamago-image: warning: $*" >&2
+}
+
+usage() {
+	cat >&2 <<'EOF'
+usage: tamago-image --elf ELF --config IMXIMAGE_CFG --bin BIN --imx IMX
+EOF
+	exit 2
+}
+
+elf=
+config=
+bin=
+imx=
+while (($#)); do
+	case "$1" in
+		--elf)
+			(($# >= 2)) || usage
+			elf=$2
+			shift 2
+			;;
+		--config)
+			(($# >= 2)) || usage
+			config=$2
+			shift 2
+			;;
+		--bin)
+			(($# >= 2)) || usage
+			bin=$2
+			shift 2
+			;;
+		--imx)
+			(($# >= 2)) || usage
+			imx=$2
+			shift 2
+			;;
+		*)
+			usage
+			;;
+	esac
+done
+
+[[ -n "$elf" && -n "$config" && -n "$bin" && -n "$imx" ]] || usage
+[[ -f "$elf" ]] || die "ELF does not exist: $elf"
+[[ -f "$config" ]] || die "Armory Mk II imximage.cfg does not exist: $config"
+
+package() {
+	local objcopy=${OBJCOPY:-objcopy}
+	local mkimage=${MKIMAGE:-mkimage}
+
+	command -v "$objcopy" >/dev/null 2>&1 ||
+		die "objcopy is not available (tried $objcopy)"
+	command -v "$mkimage" >/dev/null 2>&1 ||
+		die "mkimage is not available (tried $mkimage)"
+
+	mkdir -p "$(dirname "$bin")" "$(dirname "$imx")"
+	rm -f "$bin" "$imx"
+
+	# Keep this section list in sync with the USB armory's established TamaGo
+	# image recipe.  The bss sections are made loadable for the flat image.
+	"$objcopy" --enable-deterministic-archives \
+		-j .text -j .rodata -j .shstrtab -j .typelink \
+		-j .itablink -j .gopclntab -j .go.buildinfo -j .go.module \
+		-j .noptrdata -j .data \
+		-j .bss --set-section-flags .bss=alloc,load,contents \
+		-j .noptrbss --set-section-flags .noptrbss=alloc,load,contents \
+		"$elf" -O binary "$bin"
+
+	# mkimage embeds the DCD from the pinned board configuration.  The linker
+	# entry point is copied below because mkimage's generated header otherwise
+	# contains the load address rather than the ELF entry point.
+	SOURCE_DATE_EPOCH=0 "$mkimage" \
+		-n "$config" \
+		-T imximage \
+		-e 0x80010000 \
+		-d "$bin" \
+		"$imx"
+	dd if="$elf" of="$imx" bs=1 count=4 skip=24 seek=4 conv=notrunc \
+		>/dev/null
+}
+
+if [[ "${TAMAGO_IMAGE_CONTAINER:-}" == 1 ]]; then
+	# The container has native binutils; GNU objcopy reads ARM ELF files even
+	# though the utility itself is built for the packaging host.
+	: "${OBJCOPY:=objcopy}"
+	package
+	exit 0
+fi
+
+elf=$(cd -- "$(dirname -- "$elf")" && pwd)/$(basename -- "$elf")
+config=$(cd -- "$(dirname -- "$config")" && pwd)/$(basename -- "$config")
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+containerfile=$repo_root/containers/tamago-image/Containerfile
+container_tag=${TAMAGO_IMAGE_CONTAINER_TAG:-f2do/tamago-image:alpine-3.20.3}
+mkdir -p "$(dirname -- "$bin")"
+output_dir=$(cd -- "$(dirname -- "$bin")" && pwd)
+temporary_dir=$(mktemp -d "$output_dir/.tamago-image.XXXXXX")
+trap 'rm -rf "$temporary_dir"' EXIT
+
+temporary_bin=$temporary_dir/$(basename "$bin")
+temporary_imx=$temporary_dir/$(basename "$imx")
+
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+	echo "tamago-image: using pinned Alpine packaging container" >&2
+	docker build --pull -f "$containerfile" -t "$container_tag" "$repo_root"
+	docker run --rm \
+		--network=none \
+		--read-only \
+		--tmpfs /tmp:rw,noexec,nosuid \
+		--cap-drop=ALL \
+		--security-opt=no-new-privileges:true \
+		--user "$(id -u):$(id -g)" \
+		--mount "type=bind,src=$elf,dst=/input/app.elf,readonly" \
+		--mount "type=bind,src=$config,dst=/input/imximage.cfg,readonly" \
+		--mount "type=bind,src=$temporary_dir,dst=/output" \
+		-e TAMAGO_IMAGE_CONTAINER=1 \
+		"$container_tag" \
+		--elf /input/app.elf \
+		--config /input/imximage.cfg \
+		--bin "/output/$(basename "$bin")" \
+		--imx "/output/$(basename "$imx")"
+else
+	if ! command -v "${OBJCOPY:-arm-none-eabi-objcopy}" >/dev/null 2>&1 ||
+		! command -v "${MKIMAGE:-mkimage}" >/dev/null 2>&1; then
+		die "Docker/daemon is unavailable and host objcopy plus mkimage are not both installed; enter the Nix shell or start Docker"
+	fi
+	warn "Docker/daemon is unavailable; using host objcopy and mkimage fallback"
+	bin=$temporary_bin \
+		imx=$temporary_imx \
+		OBJCOPY=${OBJCOPY:-arm-none-eabi-objcopy} \
+		MKIMAGE=${MKIMAGE:-mkimage} \
+		package
+fi
+
+[[ -f "$temporary_bin" && -f "$temporary_imx" ]] ||
+	die "packager did not produce both output files"
+mv -f "$temporary_bin" "$bin"
+mv -f "$temporary_imx" "$imx"
+echo "tamago-image: wrote $bin and $imx" >&2

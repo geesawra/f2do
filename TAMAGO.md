@@ -66,8 +66,8 @@ not begin until the Safe and key-derivation gates are complete.
 | M1: DCP key source | target-constrained files in `safe`, portable derivation helpers and tests | DCP initializes, `SNVS.Available()` is checked, the unavailable-unique-key path logs a development warning, and credential derivation is deterministic and domain-separated. |
 | M2: persistent Safe | target-constrained `safe/armory*.go`, small storage codec tests | The Safe loads and saves its state, derives the same credentials after restart, and preserves the existing Safe semantics without a second API. |
 | M3: target Safe build | `cmd/f2do_armory` build probe, `justfile`, Nix/TamaGo command | The Safe-only target ELF builds with both `microsd` and `emmc` tags without USB imports in portable packages. |
-| M4: target HID | target HID adapter and descriptor setup | A physical target enumerates as the existing 64-byte FIDO HID device and passes CTAPHID packet exchange. |
-| M5: end-to-end target | Armory command and image packaging | `f2e2do` and the browser relying-party flow register and authenticate through the physical Armory. |
+| M4: target HID and tooling | target HID adapter, descriptor setup, Nix toolchain, image/load recipes | A physical target enumerates as the existing 64-byte FIDO HID device and passes CTAPHID packet exchange using the reproducible build/load workflow. |
+| M5: end-to-end target | Armory command and hardware ceremony | `f2e2do` and the browser relying-party flow register and authenticate through the physical Armory. |
 | M6: persistence validation | hardware test procedure and target logs | Reboot/power-cycle preserves credentials and counters; reset and PIN state clearing work; the selected medium is documented by the build tag. |
 
 ### 0. Establish a target build probe
@@ -266,15 +266,49 @@ Create a target-specific command, likely `cmd/f2do_armory`, that:
 Board diagnostics such as UART reset commands, panic reporting, and CPU setup
 belong here. They should be optional and must not affect CTAP wire behavior.
 
-### 6. Add reproducible build and image packaging
+### 6. Add reproducible build, image, and flash tooling
 
-Once the ELF builds, add a `just` target for the TamaGo build using the
-repository's pinned compiler, with a validated `medium` argument that selects
-either `microsd` or `emmc` build tags, for example
-`just tamago-build medium=microsd` or `just tamago-build medium=emmc`. Then add
-`.imx` packaging based on the current Armory image configuration. Keep
-cross-binutils, `mkimage`, flashing, and secure-boot tooling separate from the
-normal host test recipe.
+The Nix flake must provide a complete Linux target shell containing the pinned
+TamaGo compiler and framework, ARM cross-binutils for `objcopy`, U-Boot tools
+for `mkimage`, `just`, `usbutils`, and the official `armory-boot-usb` SDP
+loader. The shell should export the existing `TAMAGO`, `GOOSPKG`, and target
+environment variables, with `GOTOOLCHAIN=local` to prevent an unpinned Go
+toolchain download. Darwin hosts retain the compiler and loader tools where
+available and use the Docker packager for `.imx` generation.
+
+Pin `armory-boot-usb` to a fixed upstream revision and module hash if the
+selected nixpkgs revision does not already package it. Keep the complete
+target shell Linux-first; the modified TamaGo compiler and USB SDP workflow
+must not be represented as available on unsupported hosts.
+
+The canonical `.imx` packager is a pinned Alpine Docker image. It receives the
+host-built ELF and the pinned Armory `imximage.cfg`, runs ARM `objcopy` and
+`mkimage`, and writes the resulting `.bin` and `.imx` files into the host
+`build/` directory. The container never receives USB or block-device access.
+If Docker is unavailable, the recipes may fall back to host packaging only
+when both required tools are present, with an explicit warning.
+
+Add separate `just` targets for:
+
+```text
+just tamago-elf medium=microsd
+just tamago-image medium=microsd
+just tamago-build medium=microsd
+just tamago-load image=build/f2do_armory-microsd.imx
+just tamago-flash image=build/f2do_armory-microsd.imx device=/dev/...
+```
+
+The `microsd` and `emmc` values select the existing build tags. Image
+generation must be deterministic, use the pinned Armory Mk II `imximage.cfg`,
+and produce the ELF, flat binary, and `.imx` artifacts under the ignored
+`build/` directory rather than in the tracked source tree.
+
+`tamago-load` must use `armory-boot-usb` for non-destructive SDP execution.
+`tamago-flash` is a separate, interactive, destructive operation: it requires
+an explicit device, prints the target, refuses an empty/default device, warns
+that existing media contents will be destroyed, and requires confirmation.
+Neither flashing nor signing may run as part of a Nix derivation. HAB keys and
+secure-boot signing remain outside the default development workflow.
 
 No private keys, credential databases, generated images, or board-specific
 secrets should enter the repository.

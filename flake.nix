@@ -16,9 +16,23 @@
       url = "github:usbarmory/tamago-go/tamago-go1.27.1";
       flake = false;
     };
+
+    # Keep the SDP loader source independent from the target firmware source.
+    armory-boot = {
+      url = "github:usbarmory/armory-boot/2c26f96024c6fe9b7994b4ca8360f908aca45d24";
+      flake = false;
+    };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-go, systems, tamago, tamago-go }:
+  outputs = {
+    self,
+    nixpkgs,
+    nixpkgs-go,
+    systems,
+    tamago,
+    tamago-go,
+    armory-boot,
+  }:
     let
       linuxSystems = builtins.filter
         (system: nixpkgs.lib.hasSuffix "-linux" system)
@@ -107,9 +121,21 @@
               cp -a ./. "$out/"
             '';
           };
+          # Build the official USB armory SDP loader from its pinned source.
+          # The loader is a host utility, not part of the target firmware.
+          armoryBootUSB = (pkgs.buildGoModule.override { go = go; }) {
+            pname = "armory-boot-usb";
+            version = "2026-09-03";
+            src = armory-boot;
+            vendorHash = "sha256-TNZoALxqot4ZgdRcO/XmEx5V6kmODO6x5bzH7kHEDN4=";
+            subPackages = [ "cmd/armory-boot-usb" ];
+            ldflags = [ "-s" "-w" ];
+          };
+
           targetPackages = if isTargetHost then {
             tamago = tamagoCommand;
             tamago-go = tamagoGo;
+            armory-boot-usb = armoryBootUSB;
           } else {};
         in
         {
@@ -126,6 +152,15 @@
             system == "aarch64-darwin";
           pkgs = import nixpkgs { inherit system; };
           tools = self.packages.${system};
+          targetTools = [
+            tools.tamago
+            tools.tamago-go
+            tools.armory-boot-usb
+            pkgs.pkgsCross.arm-embedded.binutils
+            pkgs.usbutils
+          ] ++ nixpkgs.lib.optionals (nixpkgs.lib.hasSuffix "-linux" system) [
+            pkgs.ubootTools
+          ];
         in
         {
           default = pkgs.mkShell {
@@ -135,10 +170,7 @@
               pkgs.just
               pkgs.golangci-lint
               pkgs.gotools
-            ] ++ nixpkgs.lib.optionals isTargetHost [
-              tools.tamago
-              tools.tamago-go
-            ];
+            ] ++ nixpkgs.lib.optionals isTargetHost targetTools;
 
             GOTOOLCHAIN = "local";
 

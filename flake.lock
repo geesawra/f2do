@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "armory-boot": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788424299,
+        "narHash": "sha256-1Nid6Q7QaZz1GvDdvr1YqBTbqzQKId4Z7UV9cjS9yvc=",
+        "owner": "usbarmory",
+        "repo": "armory-boot",
+        "rev": "2c26f96024c6fe9b7994b4ca8360f908aca45d24",
+        "type": "github"
+      },
+      "original": {
+        "owner": "usbarmory",
+        "repo": "armory-boot",
+        "rev": "2c26f96024c6fe9b7994b4ca8360f908aca45d24",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1789073787,
@@ -34,6 +51,7 @@
     },
     "root": {
       "inputs": {
+        "armory-boot": "armory-boot",
         "nixpkgs": "nixpkgs",
         "nixpkgs-go": "nixpkgs-go",
         "systems": "systems",

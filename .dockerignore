@@ -1,5 +1,6 @@
 .git
 .gitignore
 result
+build
 f2do_linux
 f2e2do

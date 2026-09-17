@@ -100,7 +100,12 @@ The proposed port map and target architecture are documented in
   with `microsd` and `emmc` build-tag selections.
 - [x] Add the Safe-only TamaGo build probe before bringing up USB.
 - [x] Run the Safe-only TamaGo build for both `microsd` and `emmc` selections.
-- [ ] Implement the Armory Mk II USB HID adapter and target command.
+- [x] Add pinned Armory compiler, image, and flash tooling to the Nix flake.
+- [x] Package the canonical `.imx` image step in the pinned Alpine Docker
+  image, with host-tool fallback when Docker is unavailable.
+- [x] Add explicit `just` recipes for ELF/image generation, SDP loading, and
+  guarded persistent-media flashing.
+- [x] Implement the Armory Mk II USB HID adapter and target command.
 - [ ] Build the same CTAP2.1 core against the Tamago adapters.
 - [ ] Verify that selected dependencies and crypto work with Tamago.
 - [ ] Demonstrate that the protocol code and call paths remain substantially
