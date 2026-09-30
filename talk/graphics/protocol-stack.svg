@@ -1,0 +1,37 @@
+<svg id="diagram-protocol-stack" width="1080" height="415" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" role="img" aria-label="A request travels down from WebAuthn through CTAP2, CBOR, CTAPHID, USB HID and USB to the hardware; the response travels back up through the same layers">
+<defs>
+  <marker id="diagram-protocol-stack-request-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#238eaa"/></marker>
+  <marker id="diagram-protocol-stack-response-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#c88631"/></marker>
+  <style>
+    #diagram-protocol-stack text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-protocol-stack .layer{stroke-width:1.5;rx:7}
+    #diagram-protocol-stack .a{fill:#e4f4f8;stroke:#35a1bb}
+    #diagram-protocol-stack .b{fill:#eaf1f2;stroke:#a8b9be}
+    #diagram-protocol-stack .c{fill:#fff1df;stroke:#d89a49}
+    #diagram-protocol-stack .title{font-size:22px;font-weight:700}
+    #diagram-protocol-stack .detail{font-size:20px;fill:#566970}
+    #diagram-protocol-stack .n{font-size:16px;font-weight:700;fill:#6b7b80;text-anchor:middle}
+    #diagram-protocol-stack .request-flow{fill:none;stroke:#238eaa;stroke-width:2.5;marker-end:url(#diagram-protocol-stack-request-arrow)}
+    #diagram-protocol-stack .response-flow{fill:none;stroke:#c88631;stroke-width:2.5;marker-end:url(#diagram-protocol-stack-response-arrow)}
+    #diagram-protocol-stack .flow-label{font-size:17px;font-weight:700;text-anchor:middle}
+    #diagram-protocol-stack .flow-label-bg{fill:#fff}
+    #diagram-protocol-stack .request-label{fill:#238eaa}
+    #diagram-protocol-stack .response-label{fill:#c88631}
+  </style>
+</defs>
+<g transform="translate(146 20)">
+  <rect class="layer a" x="0" y="0" width="828" height="48"/><text class="n" x="25" y="30">1</text><text class="title" x="58" y="30">WebAuthn</text><text class="detail" x="400" y="30">browser-facing API</text>
+  <rect class="layer a" x="0" y="54" width="828" height="48"/><text class="n" x="25" y="84">2</text><text class="title" x="58" y="84">CTAP2</text><text class="detail" x="400" y="84">authenticator commands</text>
+  <rect class="layer b" x="0" y="108" width="828" height="48"/><text class="n" x="25" y="138">3</text><text class="title" x="58" y="138">CBOR</text><text class="detail" x="400" y="138">structured message encoding</text>
+  <rect class="layer b" x="0" y="162" width="828" height="48"/><text class="n" x="25" y="192">4</text><text class="title" x="58" y="192">CTAPHID</text><text class="detail" x="400" y="192">channels · fragmentation · reassembly</text>
+  <rect class="layer c" x="0" y="216" width="828" height="48"/><text class="n" x="25" y="246">5</text><text class="title" x="58" y="246">USB HID</text><text class="detail" x="400" y="246">fixed-size reports</text>
+  <rect class="layer c" x="0" y="270" width="828" height="48"/><text class="n" x="25" y="300">6</text><text class="title" x="58" y="300">USB</text><text class="detail" x="400" y="300">host / device transport</text>
+  <rect class="layer c" x="0" y="324" width="828" height="48"/><text class="n" x="25" y="354">7</text><text class="title" x="58" y="354">Controller + hardware</text><text class="detail" x="400" y="354">moves bytes; knows nothing about credentials</text>
+</g>
+<path class="request-flow" d="M106 42 V380"/>
+<path class="response-flow" d="M1014 380 V42"/>
+<rect class="flow-label-bg" x="68" y="194" width="76" height="29" rx="4"/>
+<text class="flow-label request-label" x="106" y="214">request</text>
+<rect class="flow-label-bg" x="977" y="194" width="76" height="29" rx="4"/>
+<text class="flow-label response-label" x="1014" y="214">response</text>
+</svg>

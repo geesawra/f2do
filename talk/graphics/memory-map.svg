@@ -1,0 +1,22 @@
+<svg id="diagram-memory-map" width="1080" height="318" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 330" role="img" aria-label="Board-defined RAM range used by the Go runtime">
+<defs>
+  <style>
+    #diagram-memory-map text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-memory-map .range{fill:#dff2f8;stroke:#35a6c4;stroke-width:2}
+    #diagram-memory-map .marker{stroke:#d28a31;stroke-width:3}
+    #diagram-memory-map .tag{font-size:22px;font-weight:400}
+    #diagram-memory-map .bold{font-size:22px;font-weight:700}
+    #diagram-memory-map .sub{font-size:19px;fill:#566970}
+    #diagram-memory-map .end{font-size:20px;font-weight:600;fill:#51646c}
+      #diagram-memory-map .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+  </style>
+</defs>
+<text x="72" y="40" class="tag">Board support describes the physical RAM range to the runtime</text>
+<rect class="range" x="74" y="92" width="972" height="122" rx="8"/>
+<text x="560" y="139" class="tag" text-anchor="middle">Go runtime-managed memory</text>
+<text x="560" y="169" class="sub" text-anchor="middle">heap · goroutine stacks · garbage collector</text>
+<line class="marker" x1="306" y1="73" x2="306" y2="238"/>
+<text x="306" y="263" class="bold" text-anchor="middle">RamStackOffset</text>
+<text x="74" y="294" class="mono end">RamStart</text>
+<text x="1046" y="294" class="mono end" text-anchor="end">RamStart + RamSize</text>
+</svg>

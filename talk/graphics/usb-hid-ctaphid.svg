@@ -1,0 +1,25 @@
+<svg id="diagram-usb-hid-ctaphid" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="Three nested layers from hardware to request: USB provides device connection and endpoint transfers; USB HID defines input and output reports; CTAPHID uses those reports for channels and message framing.">
+<defs>
+  <style>
+    #diagram-usb-hid-ctaphid text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-usb-hid-ctaphid .usb{fill:#fff1df;stroke:#d89a49;stroke-width:2}
+    #diagram-usb-hid-ctaphid .hid{fill:#edf2f3;stroke:#a8b9be;stroke-width:2}
+    #diagram-usb-hid-ctaphid .ctaphid{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:2}
+    #diagram-usb-hid-ctaphid .title{font-size:29px;font-weight:700}
+    #diagram-usb-hid-ctaphid .detail{font-size:23px;fill:#52666e}
+    #diagram-usb-hid-ctaphid .arrow{fill:none;stroke:#71828a;stroke-width:2.5}
+    #diagram-usb-hid-ctaphid .arrowhead{fill:#71828a}
+  </style>
+</defs>
+<rect class="usb" x="80" y="22" width="960" height="94" rx="9"/>
+<text class="title" x="111" y="61">USB</text>
+<text class="detail" x="111" y="93">Device connection and endpoint transfers</text>
+<path class="arrow" d="M560 118 V137"/><path class="arrowhead" d="M554 132 L560 141 L566 132 Z"/>
+<rect class="hid" x="80" y="143" width="960" height="94" rx="9"/>
+<text class="title" x="111" y="182">USB HID</text>
+<text class="detail" x="111" y="214">FIDO interface with input and output reports</text>
+<path class="arrow" d="M560 239 V258"/><path class="arrowhead" d="M554 253 L560 262 L566 253 Z"/>
+<rect class="ctaphid" x="80" y="264" width="960" height="94" rx="9"/>
+<text class="title" x="111" y="303">CTAPHID</text>
+<text class="detail" x="111" y="335">Channels and message framing across HID reports</text>
+</svg>

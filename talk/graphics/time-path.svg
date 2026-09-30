@@ -1,0 +1,30 @@
+<svg id="diagram-time-path" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="Go sleep and timers reach the hardware clock and optional CPU idle hook">
+<defs>
+  <marker id="diagram-time-path-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-time-path text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-time-path .go{fill:#e5f4f8;stroke:#38a5bf;stroke-width:1.5}
+    #diagram-time-path .hw{fill:#fff2df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-time-path .idle{fill:#edf1f2;stroke:#a7b6ba;stroke-width:1.5}
+    #diagram-time-path .label{font-size:20px;font-weight:700;text-anchor:middle}
+    #diagram-time-path .sub{font-size:20px;fill:#566970;text-anchor:middle}
+    #diagram-time-path text[text-anchor="start"]{text-anchor:start}
+    #diagram-time-path .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-time-path-arrow)}
+    #diagram-time-path .dashed{stroke-dasharray:6 5}
+      #diagram-time-path .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+  </style>
+</defs>
+<rect class="go" x="32" y="72" width="190" height="76" rx="9"/><text class="mono label" x="127" y="104">time.Sleep</text><text class="sub" x="127" y="128">or deadline</text>
+<path class="flow" d="M222 110 H304"/>
+<rect class="go" x="304" y="72" width="190" height="76" rx="9"/><text class="label" x="399" y="104">Go timers</text><text class="sub" x="399" y="128">runtime scheduler</text>
+<path class="flow" d="M494 110 H576"/>
+<rect class="hw" x="576" y="72" width="190" height="76" rx="9"/><text class="mono label" x="671" y="104">Nanotime</text><text class="sub" x="671" y="128">platform hook</text>
+<path class="flow" d="M766 110 H848"/>
+<rect class="hw" x="848" y="72" width="230" height="76" rx="9"/><text class="label" x="963" y="104">SoC / CPU clock</text><text class="sub" x="963" y="128">monotonic source</text>
+<path class="flow dashed" d="M399 148 C399 245 575 270 712 270"/>
+<text class="sub" x="550" y="198">nothing runnable</text>
+<rect class="idle" x="712" y="232" width="200" height="76" rx="9"/><text class="label" x="812" y="264">Idle hook</text><text class="sub" x="812" y="288">optional</text>
+<path class="flow" d="M912 270 H984"/>
+<rect class="idle" x="984" y="232" width="94" height="76" rx="9"/><text class="label" x="1031" y="264">WFI</text><text class="sub" x="1031" y="288">CPU waits</text>
+<text class="sub" x="32" y="354" text-anchor="start">A familiar Go timer can end at a physical timer and a low-power CPU state.</text>
+</svg>

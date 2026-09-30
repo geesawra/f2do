@@ -1,0 +1,28 @@
+<svg id="diagram-parser-boundary" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="The same Go protocol code runs on a laptop and on the board. The laptop runs unit tests, fuzzing, and local USB integration; the board connects the protocol code to USB HID and persistent hardware state.">
+<defs>
+  <marker id="diagram-parser-boundary-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-parser-boundary text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-parser-boundary .shared{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:2}
+    #diagram-parser-boundary .laptop{fill:#edf2f3;stroke:#a8b9be;stroke-width:1.5}
+    #diagram-parser-boundary .board{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-parser-boundary .head{font-size:28px;font-weight:700;text-anchor:middle}
+    #diagram-parser-boundary .item{font-size:21px;text-anchor:middle}
+    #diagram-parser-boundary .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-parser-boundary-arrow)}
+  </style>
+</defs>
+<rect class="shared" x="218" y="25" width="684" height="72" rx="9"/>
+<text class="head" x="560" y="70">Same Go protocol code</text>
+<path class="flow" d="M390 97 V135 H300 V166"/>
+<path class="flow" d="M730 97 V135 H820 V166"/>
+<rect class="laptop" x="65" y="166" width="470" height="194" rx="9"/>
+<text class="head" x="300" y="211">Laptop</text>
+<text class="item" x="300" y="259">Unit tests and fuzzing</text>
+<text class="item" x="300" y="299">Local USB integration</text>
+<text class="item" x="300" y="339">Fast edit → run → inspect loop</text>
+<rect class="board" x="585" y="166" width="470" height="194" rx="9"/>
+<text class="head" x="820" y="211">Board</text>
+<text class="item" x="820" y="259">USB HID device I/O</text>
+<text class="item" x="820" y="299">Persistent state and crypto</text>
+<text class="item" x="820" y="339">Firmware on the hardware</text>
+</svg>

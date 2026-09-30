@@ -1,0 +1,46 @@
+<svg id="diagram-startup" width="1080" height="395" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 410" role="img" aria-label="Comparison of ordinary Go startup and TamaGo bare-metal startup">
+<defs>
+  <marker id="diagram-startup-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-startup text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-startup .lane{font-size:18px;font-weight:700;letter-spacing:1px;fill:#51646c}
+    #diagram-startup .box{fill:#f1f6f7;stroke:#bfd0d5;stroke-width:1.5}
+    #diagram-startup .go{fill:#e3f5fa;stroke:#20a6c6;stroke-width:2}
+    #diagram-startup .hw{fill:#fff1df;stroke:#d99a4a;stroke-width:1.5}
+    #diagram-startup .label{font-size:22px;font-weight:600;text-anchor:middle}
+    #diagram-startup .small{font-size:20px;font-weight:400;text-anchor:middle;fill:#53656d}
+    #diagram-startup text[text-anchor="start"]{text-anchor:start}
+    #diagram-startup .link{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-startup-arrow)}
+    #diagram-startup .divider{stroke:#d6e0e3;stroke-width:1}
+      #diagram-startup .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+  </style>
+</defs>
+<text x="24" y="31" class="lane">GENERAL-PURPOSE OS</text>
+<line x1="24" y1="46" x2="1096" y2="46" class="divider"/>
+<g transform="translate(24 76)">
+  <rect class="box" x="0" y="0" width="145" height="66" rx="7"/><text class="label" x="72" y="28">Boot ROM</text><text class="small" x="72" y="49">reset</text>
+  <path class="link" d="M145 33 H182"/>
+  <rect class="box" x="182" y="0" width="145" height="66" rx="7"/><text class="label" x="254" y="28">Bootloader</text><text class="small" x="254" y="49">hardware setup</text>
+  <path class="link" d="M327 33 H364"/>
+  <rect class="box" x="364" y="0" width="145" height="66" rx="7"/><text class="label" x="436" y="28">OS kernel</text><text class="small" x="436" y="49">process / thread</text>
+  <path class="link" d="M509 33 H546"/>
+  <rect class="go" x="546" y="0" width="145" height="66" rx="7"/><text class="label" x="618" y="28">Go runtime</text><text class="small" x="618" y="49">in the process</text>
+  <path class="link" d="M691 33 H728"/>
+  <rect class="go" x="728" y="0" width="145" height="66" rx="7"/><text class="mono label" x="800" y="38">main.main</text>
+</g>
+<text x="24" y="209" class="lane">TAMAGO BARE-METAL</text>
+<line x1="24" y1="224" x2="1096" y2="224" class="divider"/>
+<g transform="translate(24 255)">
+  <rect class="hw" x="0" y="0" width="145" height="78" rx="7"/><text class="label" x="72" y="29">Reset / ROM</text><text class="small" x="72" y="53">board entry</text>
+  <path class="link" d="M145 39 H182"/>
+  <rect class="hw" x="182" y="0" width="145" height="78" rx="7"/><text class="mono label" x="254" y="29">CPUinit</text><text class="small" x="254" y="53">CPU state</text>
+  <path class="link" d="M327 39 H364"/>
+  <rect class="hw" x="364" y="0" width="145" height="78" rx="7"/><text class="mono label" x="436" y="29">Hwinit0</text><text class="small" x="436" y="53">pre-allocator</text>
+  <path class="link" d="M509 39 H546"/>
+  <rect class="go" x="546" y="0" width="145" height="78" rx="7"/><text class="label" x="618" y="29">Go runtime</text><text class="small" x="618" y="53">startup</text>
+  <path class="link" d="M691 39 H728"/>
+  <rect class="hw" x="728" y="0" width="145" height="78" rx="7"/><text class="mono label" x="800" y="29">Hwinit1</text><text class="small" x="800" y="53">runtime ready</text>
+  <path class="link" d="M873 39 H910"/>
+  <rect class="go" x="910" y="0" width="145" height="78" rx="7"/><text class="mono label" x="982" y="45">main.main</text>
+</g>
+</svg>

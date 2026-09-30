@@ -1,0 +1,36 @@
+<svg id="diagram-dual-target-core" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="A Linux process and a USB Armory TamaGo firmware provide different HID adapters and Safe implementations around the same CTAPHID and authenticator Go packages">
+<defs>
+  <marker id="diagram-dual-target-core-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-dual-target-core text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-dual-target-core .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+    #diagram-dual-target-core .linux{fill:#edf2f3;stroke:#a8b9be;stroke-width:1.5}
+    #diagram-dual-target-core .armory{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-dual-target-core .shared{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:2}
+    #diagram-dual-target-core .title{font-size:26px;font-weight:700;text-anchor:middle}
+    #diagram-dual-target-core .label{font-size:22px;font-weight:700;text-anchor:middle}
+    #diagram-dual-target-core .detail{font-size:19px;fill:#566970;text-anchor:middle}
+    #diagram-dual-target-core .code{font-size:19px;text-anchor:middle}
+    #diagram-dual-target-core .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-dual-target-core-arrow)}
+  </style>
+</defs>
+<text class="title" x="290" y="31">Linux process</text>
+<text class="title" x="830" y="31">USB Armory / TamaGo</text>
+<rect class="linux" x="60" y="52" width="460" height="78" rx="8"/>
+<text class="label" x="290" y="84">Host HID I/O</text>
+<text class="detail" x="290" y="113">read and write reports</text>
+<rect class="armory" x="600" y="52" width="460" height="78" rx="8"/>
+<text class="label" x="830" y="84">USB endpoint callbacks</text>
+<text class="detail" x="830" y="113">receive and transmit reports</text>
+<path class="flow" d="M290 130 V169"/>
+<path class="flow" d="M830 130 V169"/>
+<rect class="shared" x="160" y="169" width="800" height="91" rx="9"/>
+<text class="label" x="560" y="199">Same Go protocol core</text>
+<text class="mono code" x="560" y="238">ctaphid.NewArbitrator(authn.Process)</text>
+<path class="flow" d="M290 260 V287"/>
+<path class="flow" d="M830 260 V287"/>
+<rect class="linux" x="60" y="287" width="460" height="75" rx="8"/>
+<text class="mono label" x="290" y="333">safe.NewMemory</text>
+<rect class="armory" x="600" y="287" width="460" height="75" rx="8"/>
+<text class="mono label" x="830" y="333">safe.NewArmory</text>
+</svg>

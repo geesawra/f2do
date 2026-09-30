@@ -1,0 +1,31 @@
+<svg id="diagram-nix-dev-shell" width="1080" height="185" style="display:block;margin:20px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 192" role="img" aria-label="Pinned Nix inputs provide a development shell containing Go and analysis and firmware tools; just lint and the firmware build both use that shell">
+<defs>
+  <marker id="diagram-nix-dev-shell-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-nix-dev-shell text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-nix-dev-shell .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+    #diagram-nix-dev-shell .box{fill:#edf2f3;stroke:#a8b9be;stroke-width:1.5}
+    #diagram-nix-dev-shell .shell{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:2}
+    #diagram-nix-dev-shell .task{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-nix-dev-shell .title{font-size:22px;font-weight:700;text-anchor:middle}
+    #diagram-nix-dev-shell .detail{font-size:17px;fill:#566970;text-anchor:middle}
+    #diagram-nix-dev-shell .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-nix-dev-shell-arrow)}
+  </style>
+</defs>
+<rect class="box" x="18" y="48" width="260" height="96" rx="8"/>
+<text class="title mono" x="148" y="82">flake.lock</text>
+<text class="detail" x="148" y="111">pins the inputs</text>
+<path class="flow" d="M278 96 H321"/>
+<rect class="shell" x="324" y="35" width="372" height="122" rx="8"/>
+<text class="title mono" x="510" y="70">nix develop .#default</text>
+<text class="detail" x="510" y="101">Go · golangci-lint</text>
+<text class="detail" x="510" y="128">TamaGo tools on supported hosts</text>
+<path class="flow" d="M696 75 H747"/>
+<path class="flow" d="M696 118 H721 V142 H747"/>
+<rect class="task" x="750" y="34" width="350" height="76" rx="8"/>
+<text class="title mono" x="925" y="66">just lint</text>
+<text class="detail" x="925" y="91">analyze shared Go packages</text>
+<rect class="task" x="750" y="120" width="350" height="64" rx="8"/>
+<text class="title mono" x="925" y="149">just tamago-elf</text>
+<text class="detail" x="925" y="172">build the board target</text>
+</svg>

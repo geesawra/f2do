@@ -1,0 +1,20 @@
+<svg id="diagram-two-routes" width="1080" height="444" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" role="img" aria-label="TinyGo uses an LLVM-based compiler and its own runtime for smaller devices; TamaGo patches the standard Go distribution for capable systems on chip">
+<style>
+  #diagram-two-routes text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+  #diagram-two-routes .head{font-size:32px;font-weight:700;text-anchor:middle}
+  #diagram-two-routes .label{font-size:21px;font-weight:700;text-anchor:middle}
+  #diagram-two-routes .detail{font-size:19px;fill:#50646d;text-anchor:middle}
+  #diagram-two-routes .tiny{fill:#e5f4f8;stroke:#35a1bb;stroke-width:2}
+  #diagram-two-routes .tama{fill:#fff1df;stroke:#d89a49;stroke-width:2}
+  #diagram-two-routes .row{fill:#fff;stroke:#c5d2d6;stroke-width:1.5}
+</style>
+<rect class="tiny" x="40" y="24" width="500" height="390" rx="12"/>
+<rect class="tama" x="580" y="24" width="500" height="390" rx="12"/>
+<text class="head" x="290" y="76">TinyGo</text><text class="head" x="830" y="76">TamaGo</text>
+<rect class="row" x="70" y="100" width="440" height="82" rx="8"/><text class="label" x="290" y="133">Compiler</text><text class="detail" x="290" y="161">LLVM-based Go compiler</text>
+<rect class="row" x="610" y="100" width="440" height="82" rx="8"/><text class="label" x="830" y="133">Compiler</text><text class="detail" x="830" y="161">patched standard Go distribution</text>
+<rect class="row" x="70" y="199" width="440" height="82" rx="8"/><text class="label" x="290" y="232">Runtime</text><text class="detail" x="290" y="260">its own allocator and scheduler</text>
+<rect class="row" x="610" y="199" width="440" height="82" rx="8"/><text class="label" x="830" y="232">Runtime</text><text class="detail" x="830" y="260">keeps much of the standard runtime</text>
+<rect class="row" x="70" y="298" width="440" height="82" rx="8"/><text class="label" x="290" y="331">Good fit</text><text class="detail" x="290" y="359">small MCU, tight RAM and flash</text>
+<rect class="row" x="610" y="298" width="440" height="82" rx="8"/><text class="label" x="830" y="331">Good fit</text><text class="detail" x="830" y="359">capable SoC, more of Go intact</text>
+</svg>

@@ -1,0 +1,29 @@
+<svg id="diagram-two-build-targets" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="One Go module containing ctaphid, authenticator, and safe packages feeds a normal Linux Go build and an ARM TamaGo build recipe for USB Armory">
+<defs>
+  <marker id="diagram-two-build-targets-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-two-build-targets text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-two-build-targets .mono{font-family:"Atkinson Hyperlegible Mono",monospace}
+    #diagram-two-build-targets .shared{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:2}
+    #diagram-two-build-targets .linux{fill:#edf2f3;stroke:#a8b9be;stroke-width:1.5}
+    #diagram-two-build-targets .armory{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-two-build-targets .title{font-size:27px;font-weight:700;text-anchor:middle}
+    #diagram-two-build-targets .detail{font-size:20px;fill:#566970;text-anchor:middle}
+    #diagram-two-build-targets .code{font-size:20px;text-anchor:middle}
+    #diagram-two-build-targets .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-two-build-targets-arrow)}
+  </style>
+</defs>
+<rect class="shared" x="195" y="24" width="730" height="95" rx="9"/>
+<text class="title" x="560" y="63">One Go module</text>
+<text class="mono detail" x="560" y="96">ctaphid · authenticator · safe</text>
+<path class="flow" d="M390 119 V158 H295 V178"/>
+<path class="flow" d="M730 119 V158 H825 V178"/>
+<rect class="linux" x="65" y="178" width="460" height="177" rx="9"/>
+<text class="title" x="295" y="225">Linux</text>
+<text class="mono code" x="295" y="274">go build ./cmd/f2do_linux</text>
+<text class="detail" x="295" y="325">normal Go toolchain</text>
+<rect class="armory" x="595" y="178" width="460" height="177" rx="9"/>
+<text class="title" x="825" y="225">USB Armory</text>
+<text class="mono code" x="825" y="274">just tamago-elf</text>
+<text class="detail" x="825" y="325">GOOS=tamago · GOARCH=arm</text>
+</svg>

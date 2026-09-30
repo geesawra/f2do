@@ -1,0 +1,19 @@
+<svg id="diagram-ctaphid-init-header" width="1080" height="145" style="display:block;margin:18px 0 -8px -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 150" role="img" aria-label="64-byte CTAPHID initialization report: four-byte channel ID, one-byte command, two-byte message length, and up to 57 payload bytes">
+<style>
+  #diagram-ctaphid-init-header text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+  #diagram-ctaphid-init-header .head{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+  #diagram-ctaphid-init-header .data{fill:#e2f4f8;stroke:#2d9fb9;stroke-width:1.5}
+  #diagram-ctaphid-init-header .title{font-size:23px;font-weight:700}
+  #diagram-ctaphid-init-header .label{font-size:21px;font-weight:700;text-anchor:middle}
+  #diagram-ctaphid-init-header .small{font-size:18px;fill:#566970;text-anchor:middle}
+</style>
+<text class="title" x="60" y="30">INITIAL HID REPORT · 64 BYTES</text>
+<rect class="head" x="60" y="48" width="180" height="75" rx="7"/>
+<text class="label" x="150" y="80">CID</text><text class="small" x="150" y="106">4 bytes</text>
+<rect class="head" x="247" y="48" width="180" height="75" rx="7"/>
+<text class="label" x="337" y="80">Command</text><text class="small" x="337" y="106">1 byte</text>
+<rect class="head" x="434" y="48" width="180" height="75" rx="7"/>
+<text class="label" x="524" y="80">Length</text><text class="small" x="524" y="106">2 bytes</text>
+<rect class="data" x="621" y="48" width="439" height="75" rx="7"/>
+<text class="label" x="840" y="80">Payload</text><text class="small" x="840" y="106">up to 57 bytes</text>
+</svg>

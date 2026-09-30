@@ -1,0 +1,26 @@
+<svg id="diagram-ctaphid-packets" width="1080" height="376" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 390" role="img" aria-label="CTAPHID splits a 64-byte HID report into an initial packet with a seven-byte header and a continuation packet with a five-byte header">
+<defs>
+  <style>
+    #diagram-ctaphid-packets text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-ctaphid-packets .head{fill:#fff0da;stroke:#d89945;stroke-width:1.5}
+    #diagram-ctaphid-packets .data{fill:#e1f3f7;stroke:#36a3be;stroke-width:1.5}
+    #diagram-ctaphid-packets .tag{font-size:20px;font-weight:700}
+    #diagram-ctaphid-packets .label{font-size:19px;font-weight:700;text-anchor:middle}
+    #diagram-ctaphid-packets .detail{font-size:20px;fill:#566970}
+    #diagram-ctaphid-packets .small{font-size:20px;fill:#566970;text-anchor:middle}
+  </style>
+</defs>
+<text x="76" y="36" class="tag">INITIAL PACKET · 64 bytes total</text>
+<rect class="head" x="76" y="60" width="105" height="78" rx="6"/>
+<rect class="data" x="181" y="60" width="863" height="78" rx="6"/>
+<text class="label" x="128" y="92">Header</text><text class="small" x="128" y="116">7 bytes</text>
+<text class="label" x="612" y="104">Payload · up to 57 bytes</text>
+<text x="76" y="161" class="detail">CID 4 bytes · command 1 byte · message length 2 bytes</text>
+
+<text x="76" y="224" class="tag">CONTINUATION PACKET · 64 bytes total</text>
+<rect class="head" x="76" y="248" width="75" height="78" rx="6"/>
+<rect class="data" x="151" y="248" width="893" height="78" rx="6"/>
+<text class="label" x="113" y="281">Header</text><text class="small" x="113" y="305">5 bytes</text>
+<text class="label" x="598" y="292">Payload · up to 59 bytes</text>
+<text x="76" y="349" class="detail">CID 4 bytes · sequence number 1 byte</text>
+</svg>

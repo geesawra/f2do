@@ -1,0 +1,29 @@
+<svg id="diagram-scheduler" width="1080" height="338" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 350" role="img" aria-label="Several goroutines scheduled through one P and one persistent M onto a single CPU">
+<defs>
+  <marker id="diagram-scheduler-arrow" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#71828a"/></marker>
+  <style>
+    #diagram-scheduler text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+    #diagram-scheduler .g{fill:#e5f4f8;stroke:#38a5bf;stroke-width:1.5}
+    #diagram-scheduler .p{fill:#fff2df;stroke:#d89a49;stroke-width:1.5}
+    #diagram-scheduler .m{fill:#eaf0e8;stroke:#88a978;stroke-width:1.5}
+    #diagram-scheduler .cpu{fill:#edf1f2;stroke:#a7b6ba;stroke-width:1.5}
+    #diagram-scheduler .label{font-size:21px;font-weight:700;text-anchor:middle}
+    #diagram-scheduler .sub{font-size:20px;fill:#566970;text-anchor:middle}
+    #diagram-scheduler text[text-anchor="start"]{text-anchor:start}
+    #diagram-scheduler .stem{fill:none;stroke:#71828a;stroke-width:2}
+    #diagram-scheduler .flow{fill:none;stroke:#71828a;stroke-width:2;marker-end:url(#diagram-scheduler-arrow)}
+  </style>
+</defs>
+<text x="82" y="37" class="sub" text-anchor="start">Runnable goroutines</text>
+<rect class="g" x="82" y="66" width="158" height="60" rx="8"/><text class="label" x="161" y="103">G₁</text>
+<rect class="g" x="82" y="145" width="158" height="60" rx="8"/><text class="label" x="161" y="182">G₂</text>
+<rect class="g" x="82" y="224" width="158" height="60" rx="8"/><text class="label" x="161" y="261">G₃ … Gₙ</text>
+<path class="stem" d="M240 96 C290 96 290 175 330 175 M240 175 H330 M240 254 C290 254 290 175 330 175"/>
+<path class="flow" d="M330 175 H360"/>
+<rect class="p" x="360" y="122" width="198" height="102" rx="10"/><text class="label" x="459" y="163">P</text><text class="sub" x="459" y="190">scheduler resources</text>
+<path class="flow" d="M558 173 H660"/>
+<rect class="m" x="660" y="122" width="198" height="102" rx="10"/><text class="label" x="759" y="163">M</text><text class="sub" x="759" y="190">execution thread</text>
+<path class="flow" d="M858 173 H960"/>
+<rect class="cpu" x="960" y="122" width="116" height="102" rx="10"/><text class="label" x="1018" y="163">CPU</text><text class="sub" x="1018" y="190">one core</text>
+<text class="sub" x="560" y="326">One CPU: many Gs share one P and one M (TamaGo enforces M ≤ P).</text>
+</svg>

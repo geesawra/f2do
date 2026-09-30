@@ -1,0 +1,21 @@
+<svg id="diagram-stack-choice" width="1080" height="444" style="display:block;margin:25px 0 0 -50px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" role="img" aria-label="Comparison of a Go application on Linux and a bare-metal TamaGo firmware stack. Both have application, Go runtime, device drivers, and hardware layers; Linux kernel and OS services are replaced with board and SoC support in TamaGo.">
+<style>
+  #diagram-stack-choice text{font-family:"Atkinson Hyperlegible Next",sans-serif;fill:#19313a}
+  #diagram-stack-choice .head{font-size:27px;font-weight:700;text-anchor:middle}
+  #diagram-stack-choice .label{font-size:22px;font-weight:700;text-anchor:middle}
+  #diagram-stack-choice .sub{font-size:20px;fill:#52666e;text-anchor:middle}
+  #diagram-stack-choice .common{fill:#e5f4f8;stroke:#35a1bb;stroke-width:1.5}
+  #diagram-stack-choice .os{fill:#edf2f3;stroke:#a8b9be;stroke-width:1.5}
+  #diagram-stack-choice .board{fill:#fff1df;stroke:#d89a49;stroke-width:1.5}
+  #diagram-stack-choice .shared{fill:#f5f7f7;stroke:#a8b9be;stroke-width:1.5}
+</style>
+<text class="head" x="320" y="37">Go application on Linux</text><text class="head" x="800" y="37">TamaGo firmware</text>
+<rect class="common" x="90" y="62" width="460" height="66" rx="8"/><text class="label" x="320" y="103">Application</text>
+<rect class="common" x="570" y="62" width="460" height="66" rx="8"/><text class="label" x="800" y="103">Application</text>
+<rect class="common" x="90" y="140" width="460" height="66" rx="8"/><text class="label" x="320" y="181">Go runtime + standard library</text>
+<rect class="common" x="570" y="140" width="460" height="66" rx="8"/><text class="label" x="800" y="181">Go runtime + standard library</text>
+<rect class="os" x="90" y="218" width="460" height="66" rx="8"/><text class="label" x="320" y="259">Kernel + OS services</text>
+<rect class="board" x="570" y="218" width="460" height="66" rx="8"/><text class="label" x="800" y="259">Board + SoC support</text>
+<rect class="shared" x="90" y="296" width="940" height="66" rx="8"/><text class="label" x="560" y="337">Device drivers</text>
+<rect class="shared" x="90" y="374" width="940" height="56" rx="8"/><text class="label" x="560" y="410">Hardware</text>
+</svg>

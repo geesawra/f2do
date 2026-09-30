@@ -29,3 +29,6 @@ tamago-load image medium="microsd":
 
 tamago-flash image device:
     image_path="{{image}}"; image_path="${image_path#image=}"; raw_device="{{device}}"; device="${raw_device#device=}"; if [[ -z "$image_path" || ! -f "$image_path" ]]; then echo "image must name an existing .imx file" >&2; exit 1; fi; if [[ -z "$device" || "$device" != /dev/* ]]; then echo "device must be an explicit /dev/... path" >&2; exit 1; fi; if [[ ! -b "$device" ]]; then echo "not a block device: $device" >&2; exit 1; fi; echo "WARNING: this destroys existing contents on $device"; echo "The image will be written at 512-byte sector offset 2: $image_path"; read -r -p "Type FLASH $device to continue: " confirmation; if [[ "$confirmation" != "FLASH $device" ]]; then echo "flash cancelled" >&2; exit 1; fi; case "$(uname -s)" in Linux) sudo dd if="$image_path" of="$device" bs=512 seek=2 conv=fsync status=progress ;; Darwin) sudo dd if="$image_path" of="$device" bs=512 seek=2 ;; *) echo "tamago-flash supports Linux and macOS hosts only" >&2; exit 1 ;; esac
+
+present:
+     nix develop .#default --command go run golang.org/x/tools/cmd/present -notes -play=false -content talk/
