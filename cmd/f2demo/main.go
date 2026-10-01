@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,49 +17,58 @@ import (
 	"filippo.io/passkey"
 )
 
+//go:embed assets/atkinson-hyperlegible-next.ttf
+var atkinsonHyperlegibleNext []byte
+
 const page = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>f2do passkey demo</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css" integrity="sha384-xOolHFLEh07PJGoPkLv1IbcEPTNtaed2xpHsD9ESMhqIYd0nLMwNLD69Npy4HI+N" crossorigin="anonymous">
 <style>
-:root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-body { margin: 0; min-height: 100vh; background: #0b0d10; color: #edf2f7; display: grid; place-items: center; }
-main { width: min(760px, calc(100vw - 48px)); }
-.eyebrow { color: #72f1b8; letter-spacing: .16em; text-transform: uppercase; font-size: .78rem; }
-h1 { font-size: clamp(2.5rem, 8vw, 5.5rem); line-height: .92; margin: .35em 0 .25em; letter-spacing: -.07em; }
-.lede { color: #9aa7b6; max-width: 62ch; line-height: 1.6; }
-.panel { margin-top: 2rem; padding: 1.5rem; border: 1px solid #28313b; border-radius: 18px; background: #12161b; box-shadow: 0 24px 80px #0008; }
-.row { display: flex; gap: .75rem; flex-wrap: wrap; }
-input, button { font: inherit; border-radius: 10px; padding: .85rem 1rem; }
-input { flex: 1 1 260px; background: #090b0e; color: inherit; border: 1px solid #354250; }
-button { cursor: pointer; border: 0; background: #72f1b8; color: #07140e; font-weight: 800; }
-button.secondary { background: #26313b; color: #edf2f7; }
-button:disabled { opacity: .45; cursor: wait; }
-#status { margin-top: 1rem; min-height: 1.5em; color: #72f1b8; }
-#status.error { color: #ff6b81; }
-#events { margin: 1.5rem 0 0; padding: 1rem; min-height: 8rem; max-height: 16rem; overflow: auto; background: #090b0e; border-radius: 10px; color: #9aa7b6; white-space: pre-wrap; }
-.path { margin-top: 1.5rem; color: #687685; font-size: .85rem; }
-code { color: #f9d66f; }
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/fonts/atkinson-hyperlegible-next.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+body, code, kbd, pre, samp { font-family: "Atkinson Hyperlegible Next", sans-serif; }
+#events { max-height: 12rem; overflow: auto; white-space: pre-wrap; }
 </style>
 </head>
-<body>
-<main>
-  <div class="eyebrow">USB Armory · Go · CTAP 2.1</div>
-  <h1>f2do</h1>
-  <p class="lede">A tiny passkey relying party talking to the experimental authenticator through a real Linux HID bridge. Create a discoverable credential, then sign in with it.</p>
-  <section class="panel">
-    <div class="row">
-      <input id="username" value="demo@example.com" autocomplete="username" aria-label="Username">
-      <button id="register">Create passkey</button>
-      <button id="login" class="secondary">Sign in</button>
-      <button id="logout" class="secondary">Sign out</button>
+<body class="bg-light">
+<main class="container py-5">
+  <div class="row">
+    <div class="col-md-8 col-lg-7 mx-auto">
+      <header class="mb-4">
+        <h1 class="h3 mb-1">f2do</h1>
+        <p class="text-muted mb-0">Passkey demo · USB Armory · CTAP 2.1</p>
+      </header>
+      <section class="card">
+        <div class="card-body">
+          <p class="text-muted">A tiny passkey relying party talking to the experimental authenticator through a real Linux HID bridge. Create a discoverable credential, then sign in with it.</p>
+          <div class="form-group">
+            <label for="username">Account</label>
+            <input class="form-control" id="username" value="demo@example.com" autocomplete="username">
+          </div>
+          <div>
+            <button id="register" class="btn btn-primary mr-1 mb-1">Create passkey</button>
+            <button id="login" class="btn btn-outline-secondary mr-1 mb-1">Sign in</button>
+            <button id="logout" class="btn btn-outline-secondary mb-1">Sign out</button>
+          </div>
+          <div id="status" class="small text-muted mt-3" role="status" aria-live="polite">Ready.</div>
+          <div class="mt-4">
+            <div class="small text-muted mb-2">Activity</div>
+            <pre id="events" class="border bg-light rounded p-3 small text-muted mb-0"></pre>
+          </div>
+          <div class="small text-muted mt-3">Chromium → hidraw → dummy_hcd → hidg → f2do</div>
+        </div>
+      </section>
     </div>
-    <div id="status">Ready.</div>
-    <pre id="events"></pre>
-    <div class="path"><code>Chromium → hidraw → dummy_hcd → hidg → f2do</code></div>
-  </section>
+  </div>
 </main>
 <script type="module">
 const byID = id => document.getElementById(id)
@@ -74,7 +84,8 @@ const note = message => {
 
 const show = (message, error = false) => {
   status.textContent = message
-  status.classList.toggle("error", error)
+  status.classList.toggle("text-danger", error)
+  status.classList.toggle("text-muted", !error)
   note(message)
 }
 
@@ -165,6 +176,7 @@ func newDemoServer(rpID, origin string) (*demoServer, error) {
 func (s *demoServer) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /fonts/atkinson-hyperlegible-next.ttf", s.handleFont)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("POST /api/register/options", s.handleRegisterOptions)
 	mux.HandleFunc("POST /api/register/complete", s.handleRegisterComplete)
@@ -177,6 +189,12 @@ func (s *demoServer) handler() http.Handler {
 func (s *demoServer) handleIndex(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, page)
+}
+
+func (s *demoServer) handleFont(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "font/ttf")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(atkinsonHyperlegibleNext)
 }
 
 func (s *demoServer) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -379,7 +397,7 @@ func writeJSON(w http.ResponseWriter, value any) {
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src-elem 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self'; connect-src 'self'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
