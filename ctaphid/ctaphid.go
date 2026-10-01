@@ -38,20 +38,30 @@ type Arbitrator struct {
 	mu           sync.Mutex
 }
 
-// NewArbitrator returns a new Arbitrator configured with the provided handler.
-func NewArbitrator(h Handler) (*Arbitrator, error) {
+// NewArbitrator returns an Arbitrator with the provided handler and optional
+// logger. With no logger, or nil, it uses a development logger.
+func NewArbitrator(h Handler, loggers ...*zap.SugaredLogger) (*Arbitrator, error) {
 	if h == nil {
 		return nil, fmt.Errorf("handler is nil")
 	}
-
-	z, err := zap.NewDevelopment()
-	if err != nil {
-		return nil, fmt.Errorf("init logger: %w", err)
+	if len(loggers) > 1 {
+		return nil, fmt.Errorf("at most one logger may be provided")
+	}
+	var logger *zap.SugaredLogger
+	if len(loggers) == 1 {
+		logger = loggers[0]
+	}
+	if logger == nil {
+		z, err := zap.NewDevelopment()
+		if err != nil {
+			return nil, fmt.Errorf("init logger: %w", err)
+		}
+		logger = z.Sugar()
 	}
 
 	return &Arbitrator{
 		handler: h,
-		l:       z.Sugar().With("component", "arbitrator"),
+		l:       logger.With("component", "arbitrator"),
 	}, nil
 }
 

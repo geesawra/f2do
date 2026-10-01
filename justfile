@@ -8,6 +8,7 @@ lint:
 
 test:
     nix develop .#default --command go test ./... -skip '^TestWeblog$'
+    nix develop .#default --command go test -tags armorytest ./cmd/f2do_armory
 
 dummy-hcd action="status":
     if [[ "{{action}}" == "up" ]]; then sudo ./setup_dummy_hcd.sh up ./fido2_descriptor; else sudo ./setup_dummy_hcd.sh "{{action}}"; fi
@@ -15,14 +16,17 @@ dummy-hcd action="status":
 demo:
     ./run_chromium_vnc.sh
 
+demo-web:
+    nix develop .#default --command go run ./cmd/f2demo
+
 tamago-elf medium="microsd":
-    raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; if [[ "$medium" != "microsd" && "$medium" != "emmc" ]]; then echo "medium must be microsd or emmc" >&2; exit 1; fi; nix develop .#default --command bash -eu -o pipefail -c 'mkdir -p build; GOOS=tamago GOOSPKG=github.com/usbarmory/tamago GOARCH=arm GOARM=7 CGO_ENABLED=0 "$TAMAGO" build -trimpath -buildvcs=false -tags "$1" -ldflags "-T 0x80010000 -R 0x1000" -o "build/f2do_armory-$1.elf" ./cmd/f2do_armory' -- "$medium"
+    raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; if [[ "$medium" != "microsd" && "$medium" != "emmc" ]]; then echo "medium must be microsd or emmc" >&2; exit 1; fi; nix develop .#default --command bash -eu -o pipefail -c 'bash scripts/tamago-cert; mkdir -p build; GOOS=tamago GOOSPKG=github.com/usbarmory/tamago GOARCH=arm GOARM=7 CGO_ENABLED=0 "$TAMAGO" build -trimpath -buildvcs=false -tags "$1" -ldflags "-T 0x80010000 -R 0x1000" -o "build/f2do_armory-$1.elf" ./cmd/f2do_armory' -- "$medium"
 
 tamago-image medium="microsd":
     raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; if [[ "$medium" != "microsd" && "$medium" != "emmc" ]]; then echo "medium must be microsd or emmc" >&2; exit 1; fi; just tamago-elf medium="$medium"; nix develop .#default --command bash -eu -o pipefail -c 'elf="build/f2do_armory-$1.elf"; config="build/imximage.cfg"; module="$("$TAMAGO" env GOMODCACHE)/github.com/usbarmory/tamago@v1.27.1"; test -f "$module/board/usbarmory/mk2/imximage.cfg" || { echo "pinned TamaGo imximage.cfg is missing: $module/board/usbarmory/mk2/imximage.cfg" >&2; exit 1; }; rm -f "$config"; cp "$module/board/usbarmory/mk2/imximage.cfg" "$config"; chmod 0644 "$config"; bash scripts/tamago-image --elf "$elf" --config "$config" --bin "build/f2do_armory-$1.bin" --imx "build/f2do_armory-$1.imx"' -- "$medium"
 
 tamago-build medium="microsd":
-    raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; just tamago-image medium="$medium"
+    raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; just tamago-image medium="$medium"; bash scripts/tamago-build-info
 
 tamago-load image medium="microsd":
     image_path="{{image}}"; image_path="${image_path#image=}"; if [[ -z "$image_path" ]]; then echo "image is required (for example: just tamago-load image=build/f2do_armory-microsd.imx)" >&2; exit 1; fi; if [[ ! -f "$image_path" ]]; then echo "image does not exist: $image_path" >&2; exit 1; fi; nix develop .#default --command armory-boot-usb -i "$image_path"

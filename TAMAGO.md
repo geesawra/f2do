@@ -225,12 +225,33 @@ After the Safe implementation is viable, verify the remaining target services:
 - no target imports in `ctaphid` or `authenticator`.
 
 If a service does not work or is too costly on target, introduce the smallest
-injectable boundary needed. No explicit UART sink setup is planned: TamaGo
-should expose the target console transparently to the existing logging path.
-The target must not pull `net/http`, `pprof`, or Linux process behavior into
-the firmware.
-`lib/weblog` remains a later host-side option for viewing forwarded `zap`
-events in real time without connecting a serial adapter directly.
+injectable boundary needed. TamaGo routes stdout and stderr to UART2, so the
+existing `zap` logger needs no custom UART sink. On Mk II beta and gamma
+boards, `main` calls
+[`mk2.DetectDebugAccessory`](https://pkg.go.dev/github.com/usbarmory/tamago/board/usbarmory/mk2#DetectDebugAccessory)
+before startup logging and waits up to 500 ms for the Type-C controller to
+route UART2 to the accessory. An absent accessory does not block startup.
+
+Connect the accessory before loading firmware, set its jumper to UART, and
+open FTDI channel C (the third interface, typically `/dev/ttyUSB2` on Linux):
+
+```sh
+picocom -b 115200 -eb /dev/ttyUSB2 --imap lfcrlf
+```
+
+The target also runs `net/http` over a pure-Go gVisor TCP/IP stack, connected
+to a CDC-ECM Ethernet function on the same USB device as FIDO HID. This follows
+the network stack used by the
+[TamaGo network example](https://github.com/usbarmory/tamago-example/tree/master/network).
+HTTP remains in the target command and reusable demo/viewer packages; the
+authenticator and CTAPHID core have no network dependency. Linux process
+behavior and `pprof` remain outside the firmware.
+
+UART and `lib/weblog` receive the same zap events, including boot messages and
+CTAPHID transaction logs. The browser stream replays the latest 128 records,
+allows four viewers, and gives each a bounded 64-record live queue. A missing
+or slow viewer never blocks the authenticator. The viewer retains 1,000 lines,
+appends new entries at the bottom, and scrolls only when already at the bottom.
 
 ### 4. Build the target HID adapter
 
@@ -278,6 +299,86 @@ Create a target-specific command, likely `cmd/f2do_armory`, that:
 Board diagnostics such as UART reset commands, panic reporting, and CPU setup
 belong here. They should be optional and must not affect CTAP wire behavior.
 
+The target lights both LEDs immediately on entry to `main`. Its outermost
+deferred recovery prints the panic and stack trace to the console and
+alternates the white and blue LEDs every 250 ms. Startup errors panic so they
+use the same indicator. This recovery covers panics on the main goroutine;
+runtime or package initialization failures before `main` cannot reach it.
+
+### Device web demo
+
+The composite device exposes HID interface 0, CDC-ECM control interface 1,
+and CDC-ECM data interface 2. Ethernet uses separate bulk endpoints and a
+notification endpoint. The USB adapter passes bounded complete Ethernet
+frames to gVisor; the HID adapter retains its 64-byte reports and `io.Reader`
+parsers. The device address is `10.0.0.1/24`, and its MAC is
+`1a:55:89:a2:69:41`.
+
+The device serves the browser demo and its relying-party API at
+`https://f2do.local/`, the log viewer at `/logs`, and its event stream at
+`/logs/events`. Both pages work without Internet access: HTML, JavaScript,
+Bootstrap CSS, and the font are embedded. `internal/demo` is also used by the
+native `cmd/f2demo` command, so account selection and WebAuthn verification
+follow the same code on both targets.
+
+WebAuthn requires a secure context and a domain RP ID; IP addresses cannot be
+RP IDs. The device uses RP ID `f2do.local` and origin `https://f2do.local`.
+Existing `localhost` credentials belong to a different RP. The first device
+demo registration creates a credential for `f2do.local` without modifying
+those credentials.
+
+The existing firmware build invokes [mkcert](https://github.com/FiloSottile/mkcert),
+installs its local CA in the build host's trust store, and generates an ECDSA
+leaf pair for `f2do.local`. macOS may ask for a sudo password during the
+one-time trust installation. The ignored `cmd/f2do_armory/tls/` directory holds
+only the leaf certificate and key, embedded with `go:embed`; mkcert's CA key
+stays in its host-side CA directory. The build never embeds that CA key.
+
+Configure the host's USB Ethernet interface with static address `10.0.0.2/24`
+and no gateway or DNS server, preserving its ordinary Internet connection.
+The device advertises `f2do.local` over mDNS. A host must support CDC-ECM and
+mDNS; macOS supplies both. Linux hosts need an mDNS resolver enabled. There
+is no DHCP server.
+
+Build and load through the existing commands, then open the device URL:
+
+```sh
+just tamago-build medium=microsd
+just tamago-load image=build/f2do_armory-microsd.imx
+```
+
+Use `medium=emmc` and the corresponding image for eMMC. No host demo server,
+proxy, or additional runtime target is needed. The build prints the expected
+static network configuration and both URLs. Port 80 redirects to the
+canonical HTTPS hostname. On macOS, identify the USB Ethernet interface with
+`networksetup -listallhardwareports`, then configure it:
+
+```sh
+sudo ifconfig enX inet 10.0.0.2 netmask 255.255.255.0 up
+```
+
+Replace `enX` with the USB interface. On Linux, use:
+
+```sh
+sudo ip address replace 10.0.0.2/24 dev <interface>
+sudo ip link set <interface> up
+```
+
+The demo's public relying-party records and account names live in a separate
+16 KiB versioned, checksummed raw-card record beginning at the first LBA at or
+after 51 MB (`99,610`). Safe storage remains at 50 MB. Sessions and outstanding
+challenges are ephemeral. The same compile-time `microsd` or `emmc` selection
+chooses both records' medium. Keep these reserved regions outside filesystems.
+As with the Safe MVP record, a corrupt demo record is reported rather than
+silently discarded.
+
+Host tests use two gVisor peers to exercise actual ARP, IPv4, TCP, TLS, page
+assets, relying-party options, and SSE through the ECM callbacks while CTAPHID
+continues to respond. Separate tests cover mDNS, record corruption, and
+login after restarting the relying party. Physical HID plus HTTP live logs
+have been confirmed on macOS; direct HTTPS and hostname discovery still
+need hardware confirmation.
+
 ### 6. Add reproducible build, image, and flash tooling
 
 The Nix flake must provide a complete Linux target shell containing the pinned
@@ -314,6 +415,16 @@ The `microsd` and `emmc` values select the existing build tags. Image
 generation must be deterministic, use the pinned Armory Mk II `imximage.cfg`,
 and produce the ELF, flat binary, and `.imx` artifacts under the ignored
 `build/` directory rather than in the tracked source tree.
+
+ELF conversion follows the ARM recipe in the
+[TamaGo example Makefile](https://github.com/usbarmory/tamago-example/blob/master/Makefile).
+The image must retain `.go.type`, `.go.func`, and `.go.fipsinfo` alongside the
+other allocated Go sections. Omitting these Go 1.27 metadata sections leaves
+zeroed holes in the flat image and can prevent the runtime from reaching
+`main`. The rebuilt microSD image was checked against every allocated ELF
+section except ELF notes, including the zeroed BSS, and its IVT entry matches
+the ELF entry. Boot beyond the blank SDP USB device has been confirmed on
+physical hardware.
 
 `tamago-load` must use `armory-boot-usb` for non-destructive SDP execution.
 `tamago-flash` is a separate, interactive, destructive operation: it requires

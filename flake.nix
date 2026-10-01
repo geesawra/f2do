@@ -170,6 +170,7 @@
               pkgs.just
               pkgs.golangci-lint
               pkgs.gotools
+              pkgs.mkcert
             ] ++ nixpkgs.lib.optionals isTargetHost targetTools;
 
             GOTOOLCHAIN = "local";

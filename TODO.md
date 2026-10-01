@@ -19,6 +19,8 @@ when the implementation and relevant tests exist.
   Reset.
 - [x] Provide the Linux `dummy_hcd` USB HID gadget setup script and process
   harness.
+- [ ] Add `just demo-web` to run the browser relying party natively on macOS
+  and Linux; verify native startup and HTTP endpoints.
 - [x] Add initial unit tests for APDU parsing, CTAPHID framing/transactions,
   and the generic set/map helpers.
 
@@ -113,7 +115,38 @@ The proposed port map and target architecture are documented in
 - [x] Confirm the first INIT responds on the corrected image after a fresh
   hardware boot.
 - [ ] Confirm the first INIT responds after a USB endpoint restart.
-- [ ] Build the same CTAP2.1 core against the Tamago adapters.
+- [x] Preserve Go 1.27 runtime metadata in the `.imx` image using TamaGo's
+  documented ARM packaging recipe; rebuild and inspect the image.
+- [x] Add both LEDs on entry to `main` and alternating LEDs on a recovered
+  panic; compile both storage selections.
+- [x] Confirm the corrected image boots beyond the blank SDP USB device on
+  physical hardware.
+- [x] Enable and wait for debug accessory detection before startup logging;
+  rebuild the image and compile both storage selections.
+- [x] Confirm UART2 logs through the debug accessory on physical hardware.
+- [x] Build the same CTAP2.1 core against the Tamago adapters.
+- [x] Add CDC-ECM Ethernet alongside HID for browser logs; test the composite
+  descriptors and bounded frame callbacks, and build both storage selections.
+- [x] Serve `lib/weblog` directly on the Armory with bounded, nonblocking log
+  delivery, boot-log replay, and a viewer that works without Internet access.
+- [x] Confirm simultaneous browser WebAuthn and live logs on physical hardware
+  with macOS.
+- [x] Append logs at the bottom and follow new entries only while the viewer
+  is already at the bottom; verify pause/resume and bounded history.
+- [x] Restrict named demo logins to the entered account and bind verification
+  to that account; test other-account assertions and discoverable login.
+- [x] Embed the reusable browser demo and relying-party API on the Armory at
+  `/`, with the log viewer at `/logs` and fully local page assets.
+- [x] Generate and embed a mkcert leaf pair for `https://f2do.local` in the
+  existing firmware build, including one-time host CA trust installation.
+- [x] Advertise `f2do.local` over mDNS on the static USB network and print
+  the expected host network configuration from the existing build target.
+- [x] Persist the demo's account and relying-party records across firmware
+  boots, separately from authenticator Safe storage.
+- [ ] Complete the interactive mkcert CA trust installation on the demo host;
+  the build's macOS sudo prompt requires host authentication.
+- [ ] Verify direct HTTPS registration/login on physical hardware, USB reset,
+  and browser disconnect/reconnect on macOS and Linux.
 - [ ] Verify that selected dependencies and crypto work with Tamago.
 - [ ] Demonstrate that the protocol code and call paths remain substantially
   unchanged between Linux and Tamago.
@@ -143,7 +176,8 @@ The proposed port map and target architecture are documented in
 - [ ] Add `authenticatorGetNextAssertion` for multiple applicable credentials.
 - [ ] Add credential management if needed for the demonstration.
 - [ ] Add `hmac-secret` only with complete credential-bound extension support.
-- [ ] Add an optional host-side `lib/weblog` bridge for real-time target logs.
+- [x] Provide real-time target logs directly over USB Ethernet instead of a
+  separate host-side `lib/weblog` bridge.
 
 ## Explicitly out of scope
 

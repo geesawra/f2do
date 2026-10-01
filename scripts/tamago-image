@@ -69,11 +69,13 @@ package() {
 	mkdir -p "$(dirname "$bin")" "$(dirname "$imx")"
 	rm -f "$bin" "$imx"
 
-	# Keep this section list in sync with the USB armory's established TamaGo
-	# image recipe.  The bss sections are made loadable for the flat image.
+	# Follow the ARM image recipe in usbarmory/tamago-example/Makefile.
+	# Go 1.27 stores runtime metadata in .go.type and .go.func, outside .rodata.
+	# The bss sections are made loadable for the flat image.
 	"$objcopy" --enable-deterministic-archives \
 		-j .text -j .rodata -j .shstrtab -j .typelink \
-		-j .itablink -j .gopclntab -j .go.buildinfo -j .go.module \
+		-j .itablink -j .gopclntab -j .go.type -j .go.func \
+		-j .go.buildinfo -j .go.fipsinfo -j .go.module \
 		-j .noptrdata -j .data \
 		-j .bss --set-section-flags .bss=alloc,load,contents \
 		-j .noptrbss --set-section-flags .noptrbss=alloc,load,contents \

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cat <<'EOF'
+
+USB Ethernet network configuration:
+  Host address:   10.0.0.2
+  Netmask:        255.255.255.0 (/24)
+  Device address: 10.0.0.1
+  Gateway/DNS:    leave unset; no DHCP
+
+macOS: find the USB Ethernet interface with networksetup -listallhardwareports
+       sudo ifconfig enX inet 10.0.0.2 netmask 255.255.255.0 up
+Linux: sudo ip address replace 10.0.0.2/24 dev <interface>
+       sudo ip link set <interface> up
+
+Demo: https://f2do.local/
+Logs: https://f2do.local/logs
+The device advertises f2do.local over mDNS.
+EOF

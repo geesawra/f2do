@@ -15,9 +15,10 @@ const (
 	hidReportDescriptorType = 0x22
 	hidRequestSetIdle       = 0x0a
 
-	usbRequestTypeClassInterface = 0x21
-	usbRequestTypeStandardDevice = 0x00
-	usbRequestTypeStandardIface  = 0x81
+	usbRequestTypeClassInterface   = 0x21
+	usbRequestTypeStandardDevice   = 0x00
+	usbRequestTypeStandardIface    = 0x81
+	usbRequestTypeStandardIfaceOut = 0x01
 )
 
 // fidoHIDReportDescriptor is the 64-byte input/output report definition used
@@ -52,9 +53,12 @@ func (d hidDescriptor) bytes() []byte {
 	return buf
 }
 
-func newUSBDevice(adapter *hidAdapter) (*usb.Device, error) {
+func newUSBDevice(adapter *hidAdapter, ethernet *ethernetAdapter) (*usb.Device, error) {
 	if adapter == nil {
 		return nil, fmt.Errorf("HID adapter is nil")
+	}
+	if ethernet == nil || ethernet.stack == nil {
+		return nil, fmt.Errorf("Ethernet adapter is nil or has no network stack")
 	}
 
 	device := &usb.Device{}
@@ -64,15 +68,19 @@ func newUSBDevice(adapter *hidAdapter) (*usb.Device, error) {
 
 	device.Descriptor = &usb.DeviceDescriptor{}
 	device.Descriptor.SetDefaults()
+	// The IAD groups the CDC control/data interfaces beside the HID function.
+	device.Descriptor.DeviceClass = 0xef
+	device.Descriptor.DeviceSubClass = 0x02
+	device.Descriptor.DeviceProtocol = 0x01
 	device.Descriptor.VendorId = 0x1209
 	device.Descriptor.ProductId = 0x2702
-	device.Descriptor.Device = 0x0100
+	device.Descriptor.Device = 0x0101
 
 	var err error
 	if device.Descriptor.Manufacturer, err = device.AddString("F2Do"); err != nil {
 		return nil, fmt.Errorf("add USB manufacturer string: %w", err)
 	}
-	if device.Descriptor.Product, err = device.AddString("F2Do USB HID"); err != nil {
+	if device.Descriptor.Product, err = device.AddString("F2Do HID and Ethernet"); err != nil {
 		return nil, fmt.Errorf("add USB product string: %w", err)
 	}
 	if device.Descriptor.SerialNumber, err = device.AddString("12345678"); err != nil {
@@ -118,6 +126,9 @@ func newUSBDevice(adapter *hidAdapter) (*usb.Device, error) {
 	iface.Endpoints = append(iface.Endpoints, out, in)
 	iface.ClassDescriptors = append(iface.ClassDescriptors, hidClassDescriptor())
 	conf.AddInterface(iface)
+	if err := addEthernetInterfaces(device, conf, ethernet); err != nil {
+		return nil, err
+	}
 
 	if err := device.AddConfiguration(conf); err != nil {
 		return nil, fmt.Errorf("add USB configuration: %w", err)
@@ -125,8 +136,11 @@ func newUSBDevice(adapter *hidAdapter) (*usb.Device, error) {
 
 	device.Qualifier = &usb.DeviceQualifierDescriptor{}
 	device.Qualifier.SetDefaults()
+	device.Qualifier.DeviceClass = device.Descriptor.DeviceClass
+	device.Qualifier.DeviceSubClass = device.Descriptor.DeviceSubClass
+	device.Qualifier.DeviceProtocol = device.Descriptor.DeviceProtocol
 	device.Qualifier.NumConfigurations = uint8(len(device.Configurations))
-	device.Setup = hidSetup(fidoHIDReportDescriptor, adapter.clearResponses)
+	device.Setup = compositeSetup(fidoHIDReportDescriptor, adapter.clearResponses, ethernet)
 
 	return device, nil
 }
@@ -144,15 +158,46 @@ func hidClassDescriptor() []byte {
 	return descriptor.bytes()
 }
 
-func hidSetup(reportDescriptor []byte, clearReports func()) usb.SetupFunction {
+func compositeSetup(reportDescriptor []byte, clearReports func(), ethernet *ethernetAdapter) usb.SetupFunction {
 	return func(setup *usb.SetupData) (in []byte, ack, done bool, err error) {
 		switch {
 		case setup.RequestType == usbRequestTypeStandardDevice &&
 			setup.Request == usb.SET_CONFIGURATION:
 			clearReports()
+			ethernet.reset()
 			return nil, false, false, nil
+		case setup.RequestType == usbRequestTypeStandardIface &&
+			setup.Request == usb.GET_INTERFACE:
+			if setup.Value != 0 || setup.Length != 1 {
+				return nil, false, true, fmt.Errorf("invalid GET_INTERFACE request")
+			}
+			alternate, err := ethernet.alternate(setup.Index)
+			if err != nil {
+				return nil, false, true, err
+			}
+			return []byte{alternate}, false, true, nil
+		case setup.RequestType == usbRequestTypeStandardIfaceOut &&
+			setup.Request == usb.SET_INTERFACE:
+			if setup.Length != 0 || setup.Value&0xff != 0 {
+				return nil, false, true, fmt.Errorf("invalid SET_INTERFACE request")
+			}
+			// TamaGo exposes wValue with its bytes swapped in this callback.
+			if err := ethernet.setAlternate(setup.Index, setup.Value>>8); err != nil {
+				return nil, false, true, err
+			}
+			return nil, true, true, nil
 		case setup.RequestType == usbRequestTypeClassInterface &&
-			setup.Request == usb.SET_CONFIGURATION:
+			setup.Request == usb.SET_ETHERNET_PACKET_FILTER:
+			if setup.Length != 0 {
+				return nil, false, true, fmt.Errorf("invalid Ethernet packet filter request")
+			}
+			filter := setup.Value<<8 | setup.Value>>8
+			if err := ethernet.setPacketFilter(setup.Index, filter); err != nil {
+				return nil, false, true, err
+			}
+			return nil, true, true, nil
+		case setup.RequestType == usbRequestTypeClassInterface &&
+			setup.Request == usb.SET_CONFIGURATION && setup.Index == 0:
 			return nil, false, true, fmt.Errorf("HID SET_REPORT is unsupported")
 		case setup.RequestType == usbRequestTypeClassInterface &&
 			setup.Request == hidRequestSetIdle &&

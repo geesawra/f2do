@@ -11,10 +11,15 @@ require (
 	github.com/usbarmory/tamago v1.27.1
 	github.com/veraison/go-cose v1.3.0
 	go.uber.org/zap v1.27.1
+	golang.org/x/net v0.57.0
+	gvisor.dev/gvisor v0.0.0-20250911055229-61a46406f068
 )
 
 require (
 	filippo.io/mldsa v0.0.0-20260711112038-ff3f469cee29 // indirect
+	github.com/google/btree v1.1.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/time v0.7.0 // indirect
 )
