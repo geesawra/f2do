@@ -95,7 +95,7 @@ Il primo problema è naturalmente il boot. Su una macchina normale, quando lanci
 
 Su bare metal non abbiamo niente di tutto questo, quindi TamaGo deve costruire una piccola sequenza di bootstrap che porta la CPU dallo stato iniziale a uno stato nel quale il runtime possa funzionare normalmente.
 
-Nel runtime interface di TamaGo questo confine è abbastanza visibile. Esiste una prima fase di inizializzazione della CPU, `CPUinit`, seguita da `Hwinit0`, che viene eseguita prima che il runtime abbia completato il proprio setup. In questa fase il "mondo Go" non è ancora completamente vivo: in particolare non posso assumere che il memory allocator sia disponibile, quindi il codice eseguito qui deve essere estremamente minimale.
+La distribuzione Go modificata aggiunge `GOOS=tamago`; il package di board o l'applicazione fornisce i hook richiesti tramite `runtime/goos`. Non è il compilatore a conoscere ogni clock, sorgente casuale o console: sono funzioni del supporto alla piattaforma. Nel runtime interface di TamaGo questo confine è abbastanza visibile. Esiste una prima fase di inizializzazione della CPU, `CPUInit`, seguita da `Hwinit0`, che viene eseguita prima che il runtime abbia completato il proprio setup. In questa fase il "mondo Go" non è ancora completamente vivo: in particolare non posso assumere che il memory allocator sia disponibile, quindi il codice eseguito qui deve essere estremamente minimale.
 
 Successivamente il runtime inizializza le proprie strutture fondamentali e arriva a `Hwinit1`, dove l'ambiente è ormai molto più simile al normale Go e può continuare l'inizializzazione dell'hardware.
 
@@ -444,7 +444,7 @@ Nel package `ctaphid` ho anche un fuzz target, `FuzzProcess`. Parte da un report
 
 E c'è anche il feedback più banale, che in un progetto firmware spesso non è banale per niente: `just lint`. Nel repository quel target apre l'ambiente di sviluppo con `nix develop .#default` e lancia `golangci-lint`. Nix qui ha un ruolo molto pratico: `flake.nix` dichiara gli strumenti, `flake.lock` fissa gli input, e la shell mi mette a disposizione la versione di Go scelta per il progetto, il linter e gli strumenti TamaGo sui sistemi supportati. Uso la stessa shell anche per costruire il target Armory. Così non devo ricostruire a mano un ambiente diverso ogni volta che passo dal controllo del codice alla build del firmware.
 
-La configurazione di `golangci-lint` include, fra gli altri, `errcheck`, `govet`, `staticcheck` e `gosec`. Non significa che un linter certifichi la sicurezza del dispositivo. Significa che il codice di protocollo resta normale Go anche quando la destinazione finale è bare metal, quindi posso farlo leggere dagli strumenti che già uso mentre lo sto ancora scrivendo.
+`golangci-lint` esegue gli analyzer abilitati nella configurazione, fra cui `errcheck`, `govet`, `staticcheck` e `gosec`. È la catena che parte da `just lint`: il task entra nella shell Nix e lancia `golangci-lint`, che esegue i controlli configurati. Non significa che un linter certifichi la sicurezza del dispositivo. Significa che il codice di protocollo resta normale Go anche quando la destinazione finale è bare metal, quindi posso farlo leggere dagli strumenti che già uso mentre lo sto ancora scrivendo.
 
 ---
 

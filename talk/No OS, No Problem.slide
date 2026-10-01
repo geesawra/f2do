@@ -3,29 +3,27 @@ Writing firmware in pure Go
 
 : Aim for 35–38 minutes including the demo in the 45-minute GoLab slot. Open with the operating-system question. Pause before answering: “I prefer not to have one.”
 
-## Which operating system do I prefer?
-
-.html graphics/typography.html
-
-**None.**
-
-: Let this slide be the deliberate pause. Then introduce the working token before explaining what lets Go run without an OS.
-
 ## A home-built FIDO2 authenticator
 
 .image graphics/hardware-placeholder.png _ 780
 
-**f2do: a USB Armory Mk II security key written in Go.**
+**f2do: a bare-metal security key written in Go.**
 
 : Replace graphics/hardware-placeholder.png with your hardware photo, ideally landscape 16:9. Keep the filename to preserve the reserved photo area. Until then, identify the kitty as the temporary stand-in. Hold up the board and point out the hardware bits in the eventual photo.
 : I implemented the token both as a Linux program and as bare-metal firmware. Both use the same protocol packages. At the end, we will register a credential and sign in on the Armory. This is an experimental authenticator; a working implementation does not establish production security or certification.
 : The published abstract is https://golab.io/speakers/sora. The question for the talk is how familiar Go code and tools carry over when the OS disappears.
 
+## Two routes to Go firmware
+
+.html graphics/two-routes.svg
+
+: A freestanding binary runs without an OS. TinyGo and TamaGo supply the missing environment for different hardware: TinyGo can fit very small devices; TamaGo keeps much of the usual Go runtime on a capable SoC. “Vanilla Go” here means familiar Go source and packages, compiled with the TamaGo distribution. Both approaches have useful tradeoffs.
+
 ## Why remove the OS?
 
 .html graphics/stack-choice.svg
 
-**Fewer components to configure, update, maintain, and defend.**
+Fewer components to **configure**, **update**, **maintain**, and **defend**.
 
 : The token needs USB, cryptography, state, and a small set of platform services. Keeping that composition small means fewer components to configure and maintain. Fewer layers alone do not establish security.
 
@@ -33,22 +31,14 @@ Writing firmware in pure Go
 
 .html graphics/parser-boundary.svg
 
-**Test the protocol before flashing the board.**
+Treat protocol, parsing and validation like *standard* Go code & tests.
 
 : The protocol packages run in both environments. On the laptop, run unit tests, fuzz incoming reports, and use local USB emulation for integration work. On the board, connect those same packages to USB device I/O and persistent state.
-
-## Two routes to Go firmware
-
-.html graphics/two-routes.svg
-
-**Ordinary Go source, a TamaGo toolchain for the Armory.**
-
-: A freestanding binary runs without an OS. TinyGo and TamaGo supply the missing environment for different hardware: TinyGo can fit very small devices; TamaGo keeps much of the usual Go runtime on a capable SoC. “Vanilla Go” here means familiar Go source and packages, compiled with the TamaGo distribution. Both approaches have useful tradeoffs.
 
 ## Familiar Go packages in the firmware
 
 - `crypto/ecdsa`, `crypto/rand`: keys and signatures
-- `fxamacker/cbor`: CTAP request and response encoding
+- `fxamacker/cbor`: a serialization library
 - `go-cose`: credential public-key representation
 - `zap`: logging in both entry points
 
@@ -64,9 +54,32 @@ Writing firmware in pure Go
 : Keep this runtime block to about six or seven minutes. TamaGo supplies the boundary beneath the runtime; board code connects it to the hardware. The following examples explain what the token gains from that boundary.
 : Console output connects Printk to the UART, which makes boot logs and panics visible. The SoC random source supplies crypto/rand for key generation. These responsibilities stay with the platform while the caller uses ordinary Go APIs.
 
-## Booting Go bare-metal
+## The GOOS=tamago runtime contract
 
-.html graphics/startup.svg
+The Go distribution adds the target; board support supplies its runtime hooks.
+
+- **Startup**
+  - `CPUInit()`: prepares the CPU at entry.
+  - `Hwinit0()`: initializes hardware before runtime setup.
+  - `Hwinit1()`: continues hardware setup during early runtime startup.
+
+: Use this as the lead-in to the boot sequence: the TamaGo Go distribution implements GOOS=tamago; board support or the application defines or imports the required runtime/goos hooks. `Hwinit0` runs before runtime setup and `Hwinit1` during early runtime setup. Upstream API, pinned with this repo's toolchain: https://github.com/usbarmory/tamago-go/blob/tamago-go1.27.1/src/runtime/goos/README.md
+
+## The GOOS=tamago runtime contract (cont.)
+
+The board also describes usable memory and connects Go to hardware services.
+
+- **Memory layout**
+  - `RamStart`: marks the start of RAM Go can use.
+  - `RamSize`: gives the size of that RAM region.
+  - `RamStackOffset`: locates the runtime stack relative to RAM's end.
+- **Runtime services**
+  - `Nanotime()`: supplies time for Go timers and deadlines.
+  - `GetRandomData(b)`: fills `b` with random bytes for `crypto/rand`.
+  - `Printk(c)`: writes a character to the runtime console.
+  - `Idle(until)`: optionally lets the board wait for the next timer or interrupt.
+
+: `RamStart` and `RamSize` describe the usable RAM range, including the code segment; `RamStackOffset` locates the stack from the end of that range. `Nanotime` returns time in nanoseconds, `GetRandomData` fills the requested buffer, and `Printk` writes characters to standard output (on the Armory, the UART). These are board or application hooks documented by the pinned runtime/goos API: https://github.com/usbarmory/tamago-go/blob/tamago-go1.27.1/src/runtime/goos/README.md
 
 **Early hardware setup must work before Go can allocate.**
 
@@ -88,19 +101,26 @@ Writing firmware in pure Go
 
 : G, M, and P are still the useful mental model. On one CPU, many Gs share one P and one persistent M. Channel waits and sleeps let other goroutines run; a non-yielding loop can keep USB work waiting. Tie this constraint to how the device's loops share the CPU.
 
-## A clock hook makes Go timers useful
+## A clock hook makes Go timers go brr
 
 .html graphics/time-path.svg
 
-**A hardware clock supports Go's timers and deadlines.**
+**When no goroutine can run, the optional `Idle(until)` hook receives the next timer deadline; the board arms that timer and waits for an interrupt.**
 
-: Connect time.Sleep to Nanotime and then to the platform clock. Waiting code can use Go timers while another goroutine works. If the platform implements idle, it can wait for a timer or interrupt instead of spinning. Now return to the token and follow an authentication request through it.
+: Connect time.Sleep to Nanotime and then to the platform clock. Explain the second path explicitly: the runtime calls the optional `Idle(until)` hook when no goroutine is runnable, passing the next timer deadline. The board can arm a hardware timer and enter WFI; the interrupt wakes the CPU so the scheduler can continue. This is an optional power-management hook. Upstream API, pinned with this repo's toolchain: https://github.com/usbarmory/tamago-go/blob/tamago-go1.27.1/src/runtime/goos/README.md. Now return to the token and follow an authentication request through it.
+
+## Booting Go bare-metal
+
+.html graphics/startup.svg
 
 ## WebAuthn and CTAP meet at the device
 
+- **WebAuthn:** the website asks the browser to register or use a credential.
+- **CTAP:** *Client to Authenticator Protocol*, between the platform and the key.
+
 .html graphics/fido-roles.svg
 
-: The website does not send USB messages directly to the key. Keep the role boundary clear.
+: Introduce both names before following the protocol layers. WebAuthn is the website-facing API; CTAP is the platform-to-authenticator protocol. For this token, CTAP travels over USB HID. The website does not send USB messages directly to the key.
 
 ## Registration and sign-in use a key pair
 
@@ -225,7 +245,7 @@ CBOR encapsulates CTAP2 protocol requests and responses.
 
 ## Normal Go analysis reaches the firmware core
 
-    just lint
+**`just lint` invokes `golangci-lint`, which runs the configured checks:**
 
 - `errcheck`: unchecked errors
 - `govet`, `staticcheck`: suspicious Go constructs

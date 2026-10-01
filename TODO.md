@@ -124,6 +124,12 @@ The proposed port map and target architecture are documented in
 - [x] Keep both CredentialStore method signatures visible in the comparison,
   show the differing operations and Armory helper steps, mark omitted checks,
   and verify fit.
+- [x] Keep CTAP terminology in the FIDO2 section and make the
+  `just lint` / `golangci-lint` / analyzer relationship explicit; verify fit.
+- [x] Introduce TamaGo on the toolchain comparison slide and describe the
+  earlier firmware target without naming the compiler.
+- [x] Explain the optional `Idle(until)` hook at the runtime-contract intro
+  and clock example; verify both slides fit.
 
 ## Post-MVP
 
