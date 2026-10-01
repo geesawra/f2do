@@ -9,6 +9,7 @@
     <script>
       var notesEnabled = {{.NotesEnabled}};
     </script>
+    <script src='/static/prism.js' data-manual></script>
     <script src='/static/slides.js'></script>
     <link href="/static/prism-github-dark.css" rel="stylesheet">
     {{if .NotesEnabled}}
@@ -120,9 +121,8 @@
 
  
     <script> 
-      var codeElem = document.querySelectorAll('div.noedit code pre');
-      var editableCodeElems = document.querySelectorAll('div.edit code pre[contenteditable="true"]');
-      var focusableEditElems = document.querySelectorAll('div.edit, div.edit code, div.edit pre');
+      var codeElems = document.querySelectorAll('div.noedit pre code');
+      var focusableEditElems = document.querySelectorAll('div.edit');
       
       // render single element code. Formats element and renders Prism
       function renderGo(el) {
@@ -133,15 +133,13 @@
       // renders all editable elements.
       // is separate from non editables to provide fast syntaxhighlighting on-the-fly
       function renderEditables() {
-        document.querySelectorAll('div.edit code pre[contenteditable="true"]').forEach(renderGo);
-        // writing code creates new pre elements, gotta search for them all every time! what a bore!
-        // editableCodeElems.forEach(renderGo);
+        document.querySelectorAll('div.edit pre code').forEach(renderGo);
       }
       
       // renders all code elements. Should only be called once upon window loading
       function renderAll() {
         renderEditables();
-        codeElem.forEach(renderGo)
+        codeElems.forEach(renderGo)
       }
 
     // renders syntax highlighting on the fly using Ctrl key

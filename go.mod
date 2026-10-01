@@ -15,12 +15,6 @@ require (
 
 require (
 	filippo.io/mldsa v0.0.0-20260711112038-ff3f469cee29 // indirect
-	github.com/soypat/go-presentx v1.1.0 // indirect
-	github.com/soypat/rebed v0.2.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	github.com/yuin/goldmark v1.7.13 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/tools v0.50.0 // indirect
-	golang.org/x/tools/godoc v0.1.0-deprecated // indirect
 )

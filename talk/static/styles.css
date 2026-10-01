@@ -1,3 +1,31 @@
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../fonts/AtkinsonHyperlegibleNext%5Bwght%5D.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 200 800;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../fonts/AtkinsonHyperlegibleNext-Italic%5Bwght%5D.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 200 800;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("../fonts/AtkinsonHyperlegibleMono%5Bwght%5D.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 200 800;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("../fonts/AtkinsonHyperlegibleMono-Italic%5Bwght%5D.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 200 800;
+}
+
 @media screen {
   /* Framework */
   html {
@@ -262,7 +290,7 @@
 /* Styles for slides */
 
 .slides > article {
-  font-family: 'Open Sans', Arial, sans-serif;
+  font-family: "Atkinson Hyperlegible Next", Arial, sans-serif;
 
   color: black;
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.1);
@@ -373,7 +401,7 @@ pre {
   margin: 0;
   padding: 0;
 
-  font-family: 'Droid Sans Mono', 'Courier New', monospace;
+  font-family: "Atkinson Hyperlegible Mono", monospace;
   font-size: 18px;
   line-height: 24px;
   letter-spacing: -1px;
@@ -537,7 +565,7 @@ figcaption {
 }
 
 #help {
-  font-family: 'Open Sans', Arial, sans-serif;
+  font-family: "Atkinson Hyperlegible Next", Arial, sans-serif;
   text-align: center;
   color: white;
   background: #000;
@@ -555,6 +583,7 @@ figcaption {
 }
 
 code {
+  font-family: "Atkinson Hyperlegible Mono", monospace;
   padding: 0.1em 0.3em;
   padding-top: 0.1em;
   padding-bottom: 0.2em;

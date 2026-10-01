@@ -165,119 +165,31 @@ Keeping transport, bytes parsing, credential handling at different levels makes 
 
 ## One protocol, two environments (cont.)
 
-    // Safe is the complete replaceable storage and cryptographic
-    // boundary used by the authenticator.
-    type Safe interface {
-      PINStore
-      CredentialStore
-      Resetter
-    }
-
-    // Resetter clears all authenticator state.
-    type Resetter interface {
-      // Reset deletes the PIN, tokens, credentials, private keys, and counters.
-      Reset() error
-    }
+.code snippets/safe_boundary.go
 
 : This is the actual composition in safe/safe.go. The authenticator sees one Safe; the next two slides unpack its other embedded interfaces. Reset is deliberately broad.
 
 ## One protocol, two environments (cont.)
 
-    // PINStore manages PIN state and the opaque tokens derived
-    // from successful PIN authentication.
-    type PINStore interface {
-      // PINState reports whether a PIN is set and the retries left.
-      PINState() (PINStatus, error)
-
-      // SetPIN configures a PIN without overwriting one already set.
-      SetPIN(pin []byte) error
-
-      // AuthenticatePIN checks the hash, updates retries and issues a token.
-      AuthenticatePIN(pinHash []byte, permissions TokenPermission, rpID string) ([]byte, error)
-
-      // InvalidatePINToken clears the current protocol token.
-      InvalidatePINToken() error
-
-      // AuthorizePINToken checks lifetime, permission and RP binding.
-      AuthorizePINToken(
-        message, pinUvAuthParam []byte,
-        permission TokenPermission, rpID string,
-        userPresence bool) error
-    }
+.code snippets/pin_store.go
 
 : The signatures are from safe/safe.go; the long method GoDoc is shortened for the slide. Token behavior also covers atomic replacement and user-presence consumption. The Safe backend owns this policy in both environments.
 
 ## One protocol, two environments (cont.)
 
-    // CredentialStore creates, finds, signs with, and counts
-    // discoverable credentials.
-    type CredentialStore interface {
-      // CreateCredential stores an ES256 credential.
-      CreateCredential(params CredentialParams) (Credential, error)
-
-      // FindCredential looks up a credential by ID.
-      FindCredential(id []byte) (Credential, error)
-
-      // FindDiscoverableCredential finds one for an RP.
-      FindDiscoverableCredential(rpID string) (Credential, error)
-
-      // IncrementSignatureCounter atomically advances its counter.
-      IncrementSignatureCounter(id []byte) (uint32, error)
-
-      // Sign signs a SHA-256 digest with its private key.
-      Sign(id []byte, digest []byte) ([]byte, error)
-    }
+.code snippets/credential_store.go
 
 : These signatures are from safe/safe.go; the method GoDoc is shortened for the slide. IncrementSignatureCounter is the next comparison: the two backends satisfy the same method but give the updated counter different storage lifetimes.
 
 ## One protocol, two environments (cont.)
 
-    type Memory struct {
-      mu sync.Mutex
-      credentials map[string]*storedCredential
-      // PIN, token and clock fields omitted
-    }
-
-    // IncrementSignatureCounter implements CredentialStore.
-    func (m *Memory) IncrementSignatureCounter(id []byte) (uint32, error) {
-      m.mu.Lock()
-      defer m.mu.Unlock()
-
-      stored, ok := m.credentials[string(id)]
-      if !ok {
-        return 0, ErrCredentialNotFound
-      }
-      if stored.counter == ^uint32(0) {
-        return 0, ErrCounterOverflow
-      }
-      stored.counter++
-      return stored.counter, nil
-    }
+.code snippets/memory_counter.go
 
 : Memory is the laptop implementation of safe.Safe. The type shows only fields used here; the method is complete. The mutex protects the lookup and increment. This counter disappears with the process.
 
 ## One protocol, two environments (cont.)
 
-    type armorySafe struct {
-      mu sync.Mutex
-      medium *usdhc.USDHC
-      recordLBA int
-      state armoryPersistentState
-      // token and clock fields omitted
-    }
-
-    // IncrementSignatureCounter implements CredentialStore.
-    func (s *armorySafe) IncrementSignatureCounter(id []byte) (uint32, error) {
-      s.mu.Lock()
-      defer s.mu.Unlock()
-      index := s.findSlot(id)
-      if index < 0 { return 0, ErrCredentialNotFound }
-      if s.state.credentials[index].counter == ^uint32(0) { return 0, ErrCounterOverflow }
-      next := s.state
-      next.credentials[index].counter++
-      if err := s.persistLocked(next); err != nil { return 0, err }
-      return next.credentials[index].counter, nil
-    }
+.code snippets/armory_counter.go
 
 
 : The Armory type has a storage medium and a persistent state record. The type shows only fields relevant here; the method is complete. persistLocked writes the encoded record through medium.WriteBlocks and updates s.state only after a successful write. Same Safe operation, different storage lifetime. Hardware validation is still pending.
@@ -286,19 +198,7 @@ Keeping transport, bytes parsing, credential handling at different levels makes 
 
 .html graphics/ctaphid-init-header.svg
 
-    func parseInitSlice(b []byte) (p initPacket, err error) {
-      if len(b) != MaxPacketSize {
-        return p, fmt.Errorf("wrong report size: %d", len(b))
-      }
-      copy(p.ChannelID[:], b[:4])
-      p.Command = Command(b[4])
-      p.PayloadLength = binary.BigEndian.Uint16(b[5:7])
-      copy(p.Data[:], b[7:])
-      if !isCommand(p.Command) {
-        return p, errors.New("not an init packet")
-      }
-      return p, nil
-    }
+.code snippets/parse_init_slice.go
 
 **The offsets describe the report layout.**
 
@@ -308,16 +208,7 @@ Keeping transport, bytes parsing, credential handling at different levels makes 
 
 .html graphics/ctaphid-init-header.svg
 
-    func parseInitReader(r io.Reader) (p initPacket, err error) {
-      if _, err = io.ReadFull(r, p.ChannelID[:]); err != nil { return }
-      if err = binary.Read(r, binary.BigEndian, &p.Command); err != nil { return }
-      if err = binary.Read(r, binary.BigEndian, &p.PayloadLength); err != nil { return }
-      if _, err = io.ReadFull(r, p.Data[:]); err != nil { return }
-      if !isCommand(p.Command) {
-        return p, errors.New("not an init packet")
-      }
-      return p, nil
-    }
+.code snippets/parse_init_reader.go
 
 **Each read consumes the next field.**
 
@@ -333,25 +224,7 @@ Algorithms, parsing and validation stay **constant** regardless of the build tar
 
 ## Fuzz like a pro
 
-    func FuzzProcess(f *testing.F) {
-      // f.Add(...) seeds a valid CTAPHID initialization report.
-      f.Fuzz(func(t *testing.T, cid, raw []byte) {
-        if len(cid) != 4 || len(raw) == 0 || len(raw)%60 != 0 {
-          return
-        }
-        a, err := NewArbitrator(func([]byte) ([]byte, error) {
-          return []byte{1}, nil
-        })
-        if err != nil { t.Fatal(err) }
-        chunks := slices.Collect(slices.Chunk(raw, 60))
-        if _, err := a.Process(append(cid, chunks[0]...)); err != nil {
-          return
-        }
-        for _, c := range chunks[1:] {
-          _, _ = a.Process(append(cid, c...))
-        }
-      })
-    }
+.code snippets/fuzz_process.go
 
 : This abridges ctaphid/ctaphid_internal_test.go. The real seed is a complete 64-byte report. The fuzzer mutates a channel ID plus 60-byte report bodies, then feeds an initial report and any continuation reports to Arbitrator.Process. It targets the framing layer, not every CTAP2 operation.
 
