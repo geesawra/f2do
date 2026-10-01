@@ -112,6 +112,19 @@ The proposed port map and target architecture are documented in
   unchanged between Linux and Tamago.
 - [ ] Validate the Tamago authenticator with a real browser and relying party.
 
+## GoLab 2026 talk
+
+- [x] Revise the Present deck around the completed Linux and Armory token,
+  concrete library and host-test evidence, a hardware-photo placeholder,
+  and a conclusion after the demo; check rendering and content fit.
+- [x] Show the Armory record encoding, block write, and state update in the
+  counter comparison; check the revised slide's rendering.
+- [x] Keep the shared counter interface signature visible on the comparison
+  slide and distinguish the Armory persistence helper; check content fit.
+- [x] Keep both CredentialStore method signatures visible in the comparison,
+  show the differing operations and Armory helper steps, mark omitted checks,
+  and verify fit.
+
 ## Post-MVP
 
 - [ ] Add `authenticatorGetNextAssertion` for multiple applicable credentials.

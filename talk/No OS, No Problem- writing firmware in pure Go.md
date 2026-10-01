@@ -2,6 +2,16 @@ Qual’e’ il vostro sistema operativo preferito? Qualche variante particolare 
 
 Io non ne ho uno preferito, perché preferisco non averne!
 
+Questi sono appunti estesi. L'ordine del talk, gli estratti da mostrare e le note per la demo sono nel file `No OS, No Problem.slide`.
+
+Prima di entrare nel runtime vi faccio vedere cosa ho costruito: f2do, un autenticatore FIDO2 scritto in Go per la USB Armory Mk II. Il token è implementato sia come programma Linux sia come firmware bare metal. I due entry point usano gli stessi package di protocollo; cambiano l'I/O USB e il backend delle credenziali. Alla fine vedremo la registrazione di una passkey e il login sulla board.
+
+La foto nella prima slide del progetto è per ora un gatto: `graphics/hardware-placeholder.png` riserva lo spazio per una foto dei componenti hardware. Una foto orizzontale 16:9 può sostituire direttamente quel file.
+
+Prompt del placeholder, generato con ImageGen integrato:
+
+> Use case: photorealistic-natural. Asset type: temporary photo placeholder in a technical conference slide, later replaced by a hardware photograph. Primary request: one cute tabby kitty sitting on a simple light neutral surface. Style: natural, candid photography with soft daylight and realistic fur. Composition: landscape 16:9, the entire kitty clearly visible near the center, clean uncluttered background. Constraints: no text, no logos, no watermark, no hardware or electronics. This is a playful temporary placeholder, keep it simple.
+
 Quello di cui parlerò oggi è un esperimento che ho portato avanti per alcuni anni in realtà, che esplora i confini entro i quali Go come linguaggio di programmazione può inserirsi nel contesto di un sistema embedded.
 
 Il compilatore ufficiale di Go supporta una pletora di architetture e sistemi operativi, alcune davvero oscure (chi usa s390x in produzione?!).
@@ -349,9 +359,11 @@ E, incidentalmente, questo è esattamente il tipo di architettura che Go rende e
 
 ---
 
-A questo punto voglio farvi vedere cinque cose che scrivere il progetto in questo modo mi ha permesso di fare. La prima è usare lo stesso core del protocollo in un normale processo Linux e in un firmware bare metal. La seconda è prendere i byte che arrivano da USB e parsarli con gli strumenti di Go. La terza è partire dallo stesso modulo Go per costruire due target molto diversi. Poi posso fuzzare il protocollo e far girare l'analisi statica sul laptop, sugli stessi package che andranno nel firmware.
+A questo punto voglio farvi vedere cosa mi compra questa architettura. Posso cambiare l'ambiente attorno allo stesso core del protocollo, esercitare sul laptop i report che arrivano dall'esterno e usare librerie e strumenti Go familiari per il firmware. Il parser e i due comandi di build sono prove concrete di questi confini.
 
-La prima è quella che secondo me rende interessanti anche le altre quattro.
+Il core condiviso è quello che rende interessanti anche il testing e il tooling.
+
+Non parlo soltanto della standard library. Il codice usa `fxamacker/cbor` per CTAP, `go-cose` per la rappresentazione delle chiavi pubbliche e `zap` per i log; entrambi gli entry point creano lo stesso logger. Le chiavi e le firme usano `crypto/ecdsa` e `crypto/rand`. Questi package fanno parte del percorso Linux e di quello Armory. Il package passkey del relying party appartiene invece al testbed host. Il compilatore è la distribuzione TamaGo, mentre il codice applicativo rimane normale Go.
 
 Posso costruire lo stesso authenticator per due ambienti completamente diversi. Da una parte un normale processo Linux, con debugger, test, profiler e tutti gli strumenti che uso ogni giorno. Dall'altra un firmware ARM per la USB Armory, con TamaGo al posto di Linux. Il codice che capisce CTAPHID, valida CBOR, gestisce le credenziali e produce le risposte CTAP2 è lo stesso. Non ho un parser per il laptop e un altro per la board.
 
@@ -369,11 +381,11 @@ Il transport si occupa di ricevere e spedire report. L'arbitrator si occupa di c
 
 La stessa separazione torna quando devo conservare una credenziale. L'authenticator dipende da `safe.Safe`, un'interfaccia che raccoglie le operazioni su PIN, credenziali, firme, contatori e reset. Sul testbed Linux gli passo `safe.NewMemory()`: lo stato vive nel processo ed è comodo da controllare nei test. Sulla board gli passo `safe.NewArmory(...)`: lo stato persistente va sul supporto scelto per la board e il materiale per le chiavi viene derivato usando il DCP dell'i.MX6. Il codice che implementa `authenticatorMakeCredential` continua a chiamare `CreateCredential`; non ha bisogno di sapere quale dei due Safe gli ho dato.
 
-`Safe` mette insieme tre interfacce: `PINStore`, `CredentialStore` e `Resetter`. La prima tiene PIN, tentativi e token; la seconda crea e trova credenziali, firma e conta gli usi; la terza cancella tutto. Mi interessa far vedere le firme dei metodi perché sono proprio il confine che devono rispettare sia il testbed sia la board. Poi ne prendiamo uno solo, il contatore, e guardiamo le due implementazioni.
+`Safe` mette insieme tre interfacce: `PINStore`, `CredentialStore` e `Resetter`. La prima tiene PIN, tentativi e token; la seconda crea e trova credenziali, firma e conta gli usi; la terza cancella tutto. Nel talk mostro solo `IncrementSignatureCounter` e `Sign`, poi confronto la durata dello stato nei due backend. Le interfacce complete restano nelle slide di backup per le domande.
 
-Vorrei fermarmi su una sola operazione di quell'interfaccia: `IncrementSignatureCounter(id)`. Nel `Memory` c'è una mappa di credenziali. Prendo il lock, cerco la credenziale, controllo l'overflow e incremento il contatore. Il valore aggiornato vive nel processo; quando spengo il testbed sparisce. È esattamente quello che voglio mentre sviluppo sul laptop.
+Vorrei fermarmi su una sola operazione di quell'interfaccia: `IncrementSignatureCounter(id)`. Tengo la firma di `CredentialStore` visibile nella slide di confronto: entrambi i backend implementano quel metodo, mentre `persistLocked` è l'helper privato usato dall'implementazione Armory. Nel `Memory` c'è una mappa di credenziali. Prendo il lock, cerco la credenziale, controllo l'overflow e incremento il contatore. Nella slide mostro il receiver `*Memory`, la firma del metodo, l'incremento e il valore restituito; un commento indica i controlli omessi. Il valore aggiornato vive nel processo; quando spengo il testbed sparisce. È esattamente quello che voglio mentre sviluppo sul laptop.
 
-Sull'Armory la firma del metodo è identica, ma il tipo contiene il supporto di storage e uno stato persistente. Cerco lo slot della credenziale, preparo una copia dello stato con il contatore incrementato e la passo a `persistLocked`. Quella funzione scrive il record sul supporto e aggiorna lo stato in memoria solo se la scrittura riesce. Se fallisce, il metodo torna un errore invece di dichiarare riuscito l'incremento. Mi piace questo esempio perché rende visibile cosa compra l'interfaccia: il protocollo chiede *incrementa questo contatore*, e ciascun ambiente decide come farlo durare.
+Sull'Armory mostro lo stesso metodo `IncrementSignatureCounter` con receiver `*armorySafe`, così il legame con `CredentialStore` è visibile anche nel codice. Il tipo contiene il supporto di storage e uno stato persistente. Cerco lo slot della credenziale, preparo una copia dello stato con il contatore incrementato e la passo a `persistLocked`. Subito sotto il metodo mostro i passaggi dell'helper: `encodeArmoryRecord` serializza lo stato, `medium.WriteBlocks` scrive il record sul supporto e solo dopo `s.state = state` aggiorna lo stato in memoria. I controlli omessi sono indicati nell'estratto. Nella funzione completa, se la serializzazione o la scrittura falliscono, la funzione torna un errore prima di cambiare lo stato in memoria. Mi piace questo esempio perché rende visibile cosa compra l'interfaccia: il protocollo chiede *incrementa questo contatore*, e ciascun ambiente decide come farlo durare.
 
 Questo per me è un uso molto concreto delle interfacce di Go. Il confine è piccolo perché corrisponde a una responsabilità precisa: entra un report, oppure devo creare, trovare o usare una credenziale. È il confine che rende possibile cambiare architettura sotto all'authenticator mantenendo lo stesso codice sopra. E sul laptop posso esercitare proprio quel codice con input controllati, prima di coinvolgere la board.
 
@@ -422,12 +434,20 @@ Anche il build rende visibili i due target. Per Linux uso `cmd/f2do_linux` con i
 
 Questo è il punto che vorrei far vedere dal vivo: aprire i due entry point, trovare in entrambi `NewArbitrator(authn.Process)` e poi guardare i comandi di build. Si vede lo stesso programma di protocollo attraversare due architetture: processo Linux da una parte, firmware bare metal dall'altra. Il lavoro specifico della board sta negli adapter USB, nel Safe e nella preparazione dell'immagine. È una libertà pratica enorme: posso scegliere l'ambiente più utile per sviluppare e testare, e quello giusto per far girare il dispositivo.
 
-La build completa del firmware e la prova con un browser sulla board sono ancora passi da chiudere. Per ora il codice del target e il percorso di build ci sono; la parte interessante da verificare è che questi confini reggano fino alla registrazione e al login su hardware reale.
+Il token è implementato su entrambi i target. La demo collega questa architettura al comportamento visibile: registrare una credenziale e utilizzarla per il login sulla USB Armory. Il protocollo continua a passare dagli stessi package mostrati nel testbed Linux.
 
 ---
 
-Nel package `ctaphid` ho anche un fuzz target, `FuzzProcess`. Parte da un report di inizializzazione valido e lascia che il fuzzer muti un CID e i byte dei report. Il target scarta le lunghezze che non formano report HID da 64 byte, poi passa il primo report all'arbitrator e gli eventuali successivi come continuation. Posso provare a rompere il framing, i channel e le sequenze sul laptop, senza ogni volta compilare e flashare il firmware. Non sta fuzzando tutto WebAuthn: è un punto preciso dello stack, proprio quello che riceve byte dall'esterno.
+Prima del fuzzer mostro un test concreto: `TestProcessSequenceFailureIsFramed`. Un payload da 58 byte richiede un report iniziale e un continuation. Il test cambia il numero di sequenza del primo continuation da 0 a 1 e verifica che arrivi un report `CTAPHID_ERROR` sullo stesso canale, con `ErrInvalidSeq`. È un rifiuto documentato da un test deterministico, non un bug che attribuisco al fuzzer.
+
+Nel package `ctaphid` ho anche un fuzz target, `FuzzProcess`. Parte da un report CTAPHID completo da 64 byte e lascia che il fuzzer muti un CID e i byte dei report. Il target scarta le lunghezze che non formano report HID da 64 byte, poi passa il primo report all'arbitrator e gli eventuali successivi come continuation. Posso provare a rompere il framing, i channel e le sequenze sul laptop, senza ogni volta compilare e flashare il firmware. Non sta fuzzando tutto WebAuthn: è un punto preciso dello stack, proprio quello che riceve byte dall'esterno. Nel talk mostro il comando per eseguirlo; l'harness completo resta nelle slide di backup.
 
 E c'è anche il feedback più banale, che in un progetto firmware spesso non è banale per niente: `just lint`. Nel repository quel target apre l'ambiente di sviluppo con `nix develop .#default` e lancia `golangci-lint`. Nix qui ha un ruolo molto pratico: `flake.nix` dichiara gli strumenti, `flake.lock` fissa gli input, e la shell mi mette a disposizione la versione di Go scelta per il progetto, il linter e gli strumenti TamaGo sui sistemi supportati. Uso la stessa shell anche per costruire il target Armory. Così non devo ricostruire a mano un ambiente diverso ogni volta che passo dal controllo del codice alla build del firmware.
 
 La configurazione di `golangci-lint` include, fra gli altri, `errcheck`, `govet`, `staticcheck` e `gosec`. Non significa che un linter certifichi la sicurezza del dispositivo. Significa che il codice di protocollo resta normale Go anche quando la destinazione finale è bare metal, quindi posso farlo leggere dagli strumenti che già uso mentre lo sto ancora scrivendo.
+
+---
+
+Prima della demo dico cosa guardare: il browser registra una passkey sul token Armory e poi verifica una firma prodotta da quella credenziale. Il progetto accetta user presence implicitamente, quindi non aspetto un tocco fisico. Se il setup sul palco fallisce, passo alla registrazione video dello stesso flusso e proseguo con la conclusione. Il riavvio della board e il login successivo sono una prova aggiuntiva dello storage solo se restano rapidi e affidabili nelle prove.
+
+Alla fine torno alla domanda iniziale. Togliere l'OS rende esplicite le sue responsabilità: il token ha bisogno di USB, storage, clock, entropy e di un runtime. Dando a ciascuno un confine, posso tenere il protocollo in package Go ordinari, testarli sull'host e collegare l'hardware ai bordi. Chi vuole provare può partire da un parser o da una macchina a stati con input e output di byte, costruire i test sul laptop e poi collegare una board supportata. Il repository è il punto di partenza per gli esempi.

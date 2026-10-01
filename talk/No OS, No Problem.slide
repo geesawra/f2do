@@ -1,7 +1,7 @@
 # No OS, No Problem
 Writing firmware in pure Go
 
-: Open with the question from the notes. Pause before answering: “I prefer not to have one.”
+: Aim for 35–38 minutes including the demo in the 45-minute GoLab slot. Open with the operating-system question. Pause before answering: “I prefer not to have one.”
 
 ## Which operating system do I prefer?
 
@@ -9,13 +9,17 @@ Writing firmware in pure Go
 
 **None.**
 
-: Let this slide be the deliberate pause. Then explain that the talk is about what it takes to run Go without an OS.
+: Let this slide be the deliberate pause. Then introduce the working token before explaining what lets Go run without an OS.
 
-## Two routes to Go firmware
+## A home-built FIDO2 authenticator
 
-.html graphics/two-routes.svg
+.image graphics/hardware-placeholder.png _ 780
 
-: A freestanding binary runs without an OS. Go still needs CPU setup, RAM, interrupts, time, output, and entropy. TinyGo and TamaGo solve that problem for different hardware: TinyGo can fit very small devices; TamaGo aims to keep more of the usual Go runtime on a capable SoC.
+**f2do: a USB Armory Mk II security key written in Go.**
+
+: Replace graphics/hardware-placeholder.png with your hardware photo, ideally landscape 16:9. Keep the filename to preserve the reserved photo area. Until then, identify the kitty as the temporary stand-in. Hold up the board and point out the hardware bits in the eventual photo.
+: I implemented the token both as a Linux program and as bare-metal firmware. Both use the same protocol packages. At the end, we will register a credential and sign in on the Armory. This is an experimental authenticator; a working implementation does not establish production security or certification.
+: The published abstract is https://golab.io/speakers/sora. The question for the talk is how familiar Go code and tools carry over when the OS disappears.
 
 ## Why remove the OS?
 
@@ -23,46 +27,50 @@ Writing firmware in pure Go
 
 **Fewer components to configure, update, maintain, and defend.**
 
-: Use this as the motivation, not a claim that fewer layers guarantee security. The notes also mention resource use and being able to inspect more of the stack.
+: The token needs USB, cryptography, state, and a small set of platform services. Keeping that composition small means fewer components to configure and maintain. Fewer layers alone do not establish security.
 
 ## The same Go code runs on a laptop and a board
 
 .html graphics/parser-boundary.svg
 
-**Test protocol before flashing the board.**
+**Test the protocol before flashing the board.**
 
 : The protocol packages run in both environments. On the laptop, run unit tests, fuzz incoming reports, and use local USB emulation for integration work. On the board, connect those same packages to USB device I/O and persistent state.
 
-## Much of ordinary Go survives
+## Two routes to Go firmware
 
-- garbage collector
-- goroutines
-- channels
-- cryptography libraries
-- third-party libraries
-- I/O interfaces
+.html graphics/two-routes.svg
 
-Go's safety features remove common bug classes.
+**Ordinary Go source, a TamaGo toolchain for the Armory.**
 
-`unsafe`, data races, and logic errors still matter.
+: A freestanding binary runs without an OS. TinyGo and TamaGo supply the missing environment for different hardware: TinyGo can fit very small devices; TamaGo keeps much of the usual Go runtime on a capable SoC. “Vanilla Go” here means familiar Go source and packages, compiled with the TamaGo distribution. Both approaches have useful tradeoffs.
 
-: Keep the distinction between language/runtime safety and a security review. Avoid implying every package works without an OS.
+## Familiar Go packages in the firmware
+
+- `crypto/ecdsa`, `crypto/rand`: keys and signatures
+- `fxamacker/cbor`: CTAP request and response encoding
+- `go-cose`: credential public-key representation
+- `zap`: logging in both entry points
+
+**The same dependencies serve the Linux and Armory targets.**
+
+: These are actual imports in authenticator, ctaphid, safe, and both cmd entry points. The passkey relying-party package belongs to the host harness, so do not present it as a firmware dependency. No C glue is needed for this device path: TamaGo supplies the Go board and USB packages, and f2do supplies the Go protocol core and adapters.
+: Package portability still depends on the APIs it uses. OS-specific calls and cgo need separate consideration. Go's type and memory safety remove common bug classes, while unsafe, data races, and logic errors still need care.
 
 ## Go reaches the board through a small contract
 
 .html graphics/runtime-contract.svg
 
-: This is the map for the next four slides. TamaGo supplies the boundary beneath the runtime; board code connects it to the actual hardware.
+: Keep this runtime block to about six or seven minutes. TamaGo supplies the boundary beneath the runtime; board code connects it to the hardware. The following examples explain what the token gains from that boundary.
+: Console output connects Printk to the UART, which makes boot logs and panics visible. The SoC random source supplies crypto/rand for key generation. These responsibilities stay with the platform while the caller uses ordinary Go APIs.
 
 ## Booting Go bare-metal
 
 .html graphics/startup.svg
 
-`Hwinit0` runs **before** the allocator is ready.
+**Early hardware setup must work before Go can allocate.**
 
-`Hwinit1` runs **later**.
-
-: The exact CPU bootstrap differs by architecture. Here the important point is the order in which Go becomes safe to use.
+: The exact CPU bootstrap differs by architecture. Hwinit0 runs before the allocator is ready, so early setup must be minimal. Hwinit1 runs later, when more of the runtime is available. The practical consequence is knowing when normal Go initialization becomes safe.
 
 ## Giving memory to Go
 
@@ -70,34 +78,23 @@ Go's safety features remove common bug classes.
 
 **Go still manages the heap, goroutine stacks, and garbage collection.**
 
+: The platform describes the available RAM. Application code can then allocate buffers and use growing goroutine stacks without implementing its own allocator. The GC is still Go's GC; the available memory is finite.
+
 ## Goroutines still use the Go scheduler
 
 .html graphics/scheduler.svg
 
 **No asynchronous preemption:** a tight loop that never yields can starve other work.
 
-: G, M, and P are still the useful mental model. On one CPU, many Gs share one P and one persistent M.
+: G, M, and P are still the useful mental model. On one CPU, many Gs share one P and one persistent M. Channel waits and sleeps let other goroutines run; a non-yielding loop can keep USB work waiting. Tie this constraint to how the device's loops share the CPU.
 
 ## A clock hook makes Go timers useful
 
 .html graphics/time-path.svg
 
-: Connect time.Sleep to Nanotime and then to the platform clock. If the platform implements idle, it can wait for a timer or interrupt instead of spinning.
+**A hardware clock supports Go's timers and deadlines.**
 
-## Output and entropy also need hardware
-
-- **Printk**: UART console, backs `fmt.Printf` and `log`.
-- **crypto/rand**: SoC random source, backs `crypto/rand`.
-
-: There is no Unix stdout or kernel random source on bare metal. These are explicit platform responsibilities.
-
-## A home-built FIDO2 authenticator
-
-What happens between plugging in a security key and touching it to sign in?
-
-We shall find out.
-
-: The source notes explicitly warn against trusting the prototype with real account keys.
+: Connect time.Sleep to Nanotime and then to the platform clock. Waiting code can use Go timers while another goroutine works. If the platform implements idle, it can wait for a timer or interrupt instead of spinning. Now return to the token and follow an authentication request through it.
 
 ## WebAuthn and CTAP meet at the device
 
@@ -113,9 +110,9 @@ The relying party stores a *public key*.
 
 The *private key* stays on the device.
 
-This is how YubiKeys keep your credentials safe!
+**Registration shares the public key; sign-in proves possession of the private key.**
 
-: Credentials are scoped to the relying party. Connect that to the phishing-resistance point in the notes.
+: This diagram explains the authentication mechanism. Credentials are scoped to the relying party. Connect that to phishing resistance without treating the diagram as a complete account of a commercial security key's protections.
 
 ## Ogres are like onions
 
@@ -139,116 +136,126 @@ CBOR encapsulates CTAP2 protocol requests and responses.
 
 : CTAPHID_INIT establishes a Channel ID. CTAPHID_CBOR then carries a CTAP2 command byte and CBOR payload. GetInfo, MakeCredential, and GetAssertion are independent examples, not steps in a sequence.
 
-## Ogres are like onions (cont.)
+## Each protocol layer has a separate job
 
 .html graphics/protocol-stack.svg
 
-Keeping transport, bytes parsing, credential handling at different levels makes for a testable, simpler architecture.
+**USB moves reports. CTAPHID assembles messages. The authenticator handles credentials.**
 
 : Follow the request down the left side and its response back up the right. USB moves reports; CTAPHID rebuilds messages; credential logic handles keys and signatures. Now show what this separation bought me while building f2do.
 
-## Five things this architecture lets me do
+## What the shared core buys me
 
-- Run one protocol core in two environments
-- Parse raw bytes elegantly
-- Build two targets from one Go module
-- Fuzz like a pro
-- Static analysis made easy
+- Swap the device environment around one protocol core
+- Test and fuzz incoming reports on the laptop
+- Use familiar Go libraries and analysis tools
 
-: Use this as a map of the five examples ahead. The dual target design is the point: the same ordinary Go packages can be parsed, fuzzed and analyzed on the laptop before they run on the board.
+: Use this as a short map of the evidence ahead. The two builds are part of the portability example. The parser and malformed-report test explain what host testing exercises; fuzzing and analysis extend that feedback loop.
 
 ## One protocol, two environments
 
 .html graphics/dual-target-core.svg
 
-: Both entry points connect ctaphid.NewArbitrator to authn.Process. Linux uses a memory-backed Safe and host HID I/O; the Armory code uses USB endpoint callbacks and an Armory Safe. dummy_hcd helps with local USB debugging. Next, compare the same CredentialStore method in both implementations. The full target build and physical-browser run are still to be checked.
+: Both entry points connect ctaphid.NewArbitrator to authn.Process. Linux uses a memory-backed Safe and host HID I/O; the Armory uses USB endpoint callbacks and an Armory Safe. dummy_hcd helps with local USB debugging. Both implementations exist; the next slide shows the shared construction in the actual code.
 
-## One protocol, two environments (cont.)
+## The same construction in both entry points
 
-.code snippets/safe_boundary.go
+.code snippets/entrypoints.go
 
-: This is the actual composition in safe/safe.go. The authenticator sees one Safe; the next two slides unpack its other embedded interfaces. Reset is deliberately broad.
+**The Safe changes. The authenticator and CTAPHID handler stay the same.**
 
-## One protocol, two environments (cont.)
+: These excerpts come from cmd/f2do_linux/main.go and cmd/f2do_armory/main.go. Error handling is omitted. Both entry points also call zap.NewDevelopment. Their I/O differs: a Linux file descriptor versus USB endpoint callbacks. The functions doing protocol work are the same imports.
 
-.code snippets/pin_store.go
+## A counter operation crosses the Safe boundary
 
-: The signatures are from safe/safe.go; the long method GoDoc is shortened for the slide. Token behavior also covers atomic replacement and user-presence consumption. The Safe backend owns this policy in both environments.
+.code snippets/counter_contract.go
 
-## One protocol, two environments (cont.)
+**The signature counter records credential use and must survive a board restart.**
 
-.code snippets/credential_store.go
+: These are selected methods from safe.CredentialStore. The authenticator asks the Safe to advance the counter and sign, without receiving the private key. Explain the counter's lifetime before comparing the backends. The full Safe, PINStore, and CredentialStore listings are in the backup slides.
 
-: These signatures are from safe/safe.go; the method GoDoc is shortened for the slide. IncrementSignatureCounter is the next comparison: the two backends satisfy the same method but give the updated counter different storage lifetimes.
+## The same counter operation, different lifetimes
 
-## One protocol, two environments (cont.)
+.code snippets/counter_signature.go
 
-.code snippets/memory_counter.go
+.code snippets/memory_counter_excerpt.go
 
-: Memory is the laptop implementation of safe.Safe. The type shows only fields used here; the method is complete. The mutex protects the lookup and increment. This counter disappears with the process.
+.code snippets/armory_counter_excerpt.go
 
-## One protocol, two environments (cont.)
-
-.code snippets/armory_counter.go
-
-
-: The Armory type has a storage medium and a persistent state record. The type shows only fields relevant here; the method is complete. persistLocked writes the encoded record through medium.WriteBlocks and updates s.state only after a successful write. Same Safe operation, different storage lifetime. Hardware validation is still pending.
-
-## Handle raw bytes elegantly
-
-.html graphics/ctaphid-init-header.svg
-
-.code snippets/parse_init_slice.go
-
-**The offsets describe the report layout.**
-
-: This complete illustrative function decodes one 64-byte CTAPHID initialization report. The explicit size check makes the slices safe. The next slide decodes the same fields from a reader; both approaches are valid.
-
-## Handle raw bytes elegantly (cont.)
-
-.html graphics/ctaphid-init-header.svg
-
-.code snippets/parse_init_reader.go
-
-**Each read consumes the next field.**
-
-: This version consumes one 64-byte initialization report from the stream. binary.Read can decode directly into the named byte type Command; byte order matters for the two-byte length. This is a compact alternative to f2do's current parseInitPacket, which uses io.ReadFull helpers and also rejects extra bytes in a supplied report. Transaction.Continue checks channel and sequence.
+: Keep the selected CredentialStore signature visible while comparing the implementations. Both receiver types visibly implement IncrementSignatureCounter(id). The final three lines expand the persistence steps inside the Armory method's private helper.
+: The Memory excerpt shows the receiver and IncrementSignatureCounter signature from safe/memory.go, so its relationship to CredentialStore is visible. Locking, lookup, and overflow checks are omitted and marked in the excerpt. The memory counter disappears when the process exits.
+: The Armory excerpt shows the same method signature, the copy of the state, the counter increment, and the call to persistLocked. Locking, lookup, overflow checks, and the persistence error return are omitted and marked. Below the method, show what that helper does: encode the state, write the record with medium.WriteBlocks, then update s.state. The helper's error checks are omitted in the excerpt; the full helper returns on an encoding or write error before changing the in-memory state. Same Safe operation, different storage lifetime. The USB controller and storage support come from TamaGo's Go packages.
 
 ## One Go module, two build targets
 
 .html graphics/two-build-targets.svg
 
-Algorithms, parsing and validation stay **constant** regardless of the build target.
+**The build target changes; protocol packages stay the same.**
 
-: Show the two build paths and shared imports. The Linux target uses the normal Go toolchain. The Armory recipe invokes the TamaGo compiler with GOOS=tamago and an ARM target, then packages the ELF as an image. The recipe exists; the complete target build and hardware validation remain open.
+: The Linux target uses the normal Go toolchain. The Armory recipe invokes the TamaGo compiler with GOOS=tamago and an ARM target, then packages the ELF as an image. Point back to the shared imports and the working token introduced at the start.
 
-## Fuzz like a pro
+## The wire layout becomes ordinary Go reads
 
-.code snippets/fuzz_process.go
+.html graphics/ctaphid-init-header.svg
 
-: This abridges ctaphid/ctaphid_internal_test.go. The real seed is a complete 64-byte report. The fuzzer mutates a channel ID plus 60-byte report bodies, then feeds an initial report and any continuation reports to Arbitrator.Process. It targets the framing layer, not every CTAP2 operation.
+.code snippets/parse_init_fields.go
 
-## Static analysis made easy
+**Each read consumes the next field of the report.**
 
-    # justfile
-    lint:
-      nix develop .#default --command golangci-lint run
+: This excerpt follows parseInitPacket in ctaphid/transaction.go. Error handling, the command-bit check, and the extra-byte check are omitted. parseChannelID and parsePayloadLength use io.ReadFull; the length helper decodes big-endian. The reader advances through the fields, so a short read fails where the input runs out. The full slice and reader alternatives are in the backup slides.
 
-    # selected entries from .golangci-lint.yml
-    linters:
-      enable:
-        - errcheck     # unchecked errors
-        - govet        # suspicious Go constructs
-        - staticcheck  # deeper Go analysis
-        - gosec        # security patterns
+## An out-of-order report gets a protocol error
+
+.code snippets/sequence_failure.go
+
+**Expected sequence 0, received 1: `CTAPHID_ERROR / ErrInvalidSeq`.**
+
+: This is the existing TestProcessSequenceFailureIsFramed in ctaphid/ctaphid_internal_test.go. A 58-byte payload needs an initialization report plus one continuation. The test changes the first continuation's sequence byte from 0 to 1 and asserts a 64-byte error report on the same channel, with error code 0x04. Setup and request-construction checks are omitted. This deterministic test documents a rejection; do not describe it as a bug discovered by fuzzing.
+
+## Fuzzing exercises the same framing code
+
+    go test ./ctaphid -run '^TestProcessSequenceFailureIsFramed$'
+    go test ./ctaphid -run '^$' -fuzz '^FuzzProcess$' -fuzztime 10s
+
+- Seed a complete 64-byte CTAPHID report
+- Mutate channel IDs and report bodies
+- Feed initialization and continuation reports to `Arbitrator.Process`
+
+: Run inside the Nix development shell. The deterministic test checks the error contract; FuzzProcess explores mutated inputs and detects failures such as panics. Its seed is a complete 64-byte report. It targets CTAPHID framing, not every CTAP2 operation, and does not independently assert every response invariant. The complete harness is in the backup slides.
+
+## Normal Go analysis reaches the firmware core
+
+    just lint
+
+- `errcheck`: unchecked errors
+- `govet`, `staticcheck`: suspicious Go constructs
+- `gosec`: security patterns
 
 .html graphics/nix-dev-shell.svg
 
-: These are the actual lint recipe and selected configured linters in f2do. The flake and lock file pin the development inputs; nix develop enters a shell with Go 1.27.1, golangci-lint and, on supported hosts, the TamaGo tools. just lint runs inside that shell. The same shell also supports the firmware build recipe, so the code and tools come from one declared development environment. The linter configuration has more checks and some exclusions; analysis is useful feedback, not proof of firmware safety.
+: just lint runs golangci-lint in the pinned Nix shell. Keep Nix to one sentence: the same declared environment supplies the host tools and the firmware toolchain on supported hosts. Host analysis reaches the shared protocol packages; it does not replace compiling or reviewing the tamago-tagged adapters. The linter configuration includes more checks and exclusions. Analysis supplies feedback, not a firmware security certificate.
 
-## Demo
+## Demo: register a credential, then sign in
+
+- Register a passkey with the USB Armory token
+- Sign in with that credential
+- The board runs the same protocol core shown on Linux
 
 May the demo Gods have mercy on my soul.
+
+: Before switching screens, say exactly what the audience should watch for: the browser registers a credential on the Armory and then verifies an assertion from it. Keep the relying-party page visible and show logs only if they explain that path. Mention that this demo accepts user presence implicitly; it does not wait for a physical touch.
+: Use the actual host, browser, board, and cable from rehearsal. Show a reboot and sign-in only if it is reliable and quick. Keep a short recording of the same operation ready for a stage failure, and continue to the conclusion regardless of the demo outcome.
+
+## Go stays ordinary when the hardware has a boundary
+
+**Removing the OS makes its responsibilities explicit.**
+
+Keep protocol logic in Go packages. Test those packages on the host. Connect the hardware at the edges.
+
+[f2do source and examples](https://github.com/geesawra/f2do)
+
+: Return to the opening question. This token needs USB, storage, clocks, entropy, and a runtime; each has an explicit home. That boundary lets the same protocol code run as a Linux program and as firmware.
+: Give attendees a starting point: isolate a parser or state machine behind byte input/output, write host tests, then connect a supported board. End here. Sources and backup slides are available for questions.
 
 ## Sources & further reading
 
@@ -256,3 +263,39 @@ May the demo Gods have mercy on my soul.
 - [TinyGo: What is TinyGo?](https://tinygo.org/docs/concepts/faq/what-is-tinygo/)
 - [W3C WebAuthn Level 2](https://www.w3.org/TR/webauthn-2/)
 - [FIDO CTAP 2.2](https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html)
+
+## Backup: the complete Safe composition
+
+.code snippets/safe_boundary.go
+
+: Supporting reference for questions. Safe combines PINStore, CredentialStore, and Resetter; reset clears all authenticator state. The main talk shows only the methods needed for the counter example.
+
+## Backup: PIN state and token policy
+
+.code snippets/pin_store.go
+
+: These signatures come from safe/safe.go with shortened GoDoc. Token behavior also covers atomic replacement and user-presence consumption. The backend owns this policy in both environments.
+
+## Backup: the credential operations
+
+.code snippets/credential_store.go
+
+: These signatures come from safe/safe.go with shortened GoDoc. The private key stays behind Sign; CreateCredential and lookup return credential metadata.
+
+## Backup: decoding a report from a slice
+
+.code snippets/parse_init_slice.go
+
+: This complete illustrative function checks the 64-byte size before slicing. Both slice offsets and sequential reader operations are valid approaches; the main talk uses the real parser's field reads.
+
+## Backup: decoding a report from a reader
+
+.code snippets/parse_init_reader.go
+
+: This illustrative alternative uses binary.Read for Command and PayloadLength. The real parseInitPacket uses io.ReadFull helpers, checks command bit 7, and rejects extra bytes. Keeping the header diagram on the main slide gives this full function room to fit here.
+
+## Backup: the CTAPHID fuzz harness
+
+.code snippets/fuzz_process.go
+
+: This abridges ctaphid/ctaphid_internal_test.go. The real seed is a complete report. The harness mutates a channel ID and 60-byte bodies, then exercises initial and continuation reports. The main talk shows how to run it and the deterministic rejection test alongside it.

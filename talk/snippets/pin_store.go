@@ -7,8 +7,10 @@ type PINStore interface {
 	// SetPIN configures a PIN without overwriting one already set.
 	SetPIN(pin []byte) error
 
-	// AuthenticatePIN checks the hash, updates retries and issues a token.
-	AuthenticatePIN(pinHash []byte, permissions TokenPermission, rpID string) ([]byte, error)
+	// AuthenticatePIN checks the hash and issues a token.
+	AuthenticatePIN(
+		pinHash []byte, permissions TokenPermission,
+		rpID string) ([]byte, error)
 
 	// InvalidatePINToken clears the current protocol token.
 	InvalidatePINToken() error

@@ -1,5 +1,5 @@
 func FuzzProcess(f *testing.F) {
-	// f.Add(...) seeds a valid CTAPHID initialization report.
+	// f.Add(...) seeds a complete 64-byte CTAPHID report.
 	f.Fuzz(func(t *testing.T, cid, raw []byte) {
 		if len(cid) != 4 || len(raw) == 0 || len(raw)%60 != 0 {
 			return
