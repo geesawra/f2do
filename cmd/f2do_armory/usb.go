@@ -107,7 +107,10 @@ func newUSBDevice(adapter *hidAdapter) (*usb.Device, error) {
 	out.SetDefaults()
 	out.EndpointAddress = 0x01
 	out.Attributes = usb.INTERRUPT
-	out.MaxPacketSize = ctaphid.MaxPacketSize
+	// Like fidati, use a high-speed USB packet size larger than the HID report.
+	// A 64-byte report then terminates TamaGo's initial OUT transfer as a short
+	// packet, before receive supplies the fixed 64-byte buffer for later reads.
+	out.MaxPacketSize = 512
 	out.Interval = 5
 	out.Zero = false
 	out.Function = adapter.receive

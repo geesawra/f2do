@@ -251,6 +251,18 @@ know about DMA buffers or endpoint polling.
 
 The initial target can retain the MVP's implicit user presence behavior. It
 must not introduce board I/O into `authenticator`.
+Chrome's CTAP2.1 `authenticatorSelection` (`0x0b`) uses the same presence source
+and returns a success status without a CBOR body. Its handler follows CTAP2.1
+section 6.9; the linked CTAP2.2 review draft specifies the same selection
+behavior.
+
+TamaGo v1.27.1 starts OUT endpoints with a nil receive buffer, which its USB
+driver expands to 20 KiB. The Armory OUT endpoint uses a 512-byte high-speed
+USB packet size, as in `fidati`, so each 64-byte HID report is a short USB
+packet and completes that initial transfer. The receive callback then supplies
+its fixed 64-byte buffer for subsequent transfers. HID reports and CTAPHID
+packets remain 64 bytes; the shared `io.Reader` parsers are unchanged. This
+endpoint configuration requires a high-speed USB connection.
 
 ### 5. Add the Armory firmware command
 

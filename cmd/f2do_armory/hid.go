@@ -47,7 +47,7 @@ func (h *hidAdapter) receive(buf []byte, lastErr error) ([]byte, error) {
 		return h.rxBuffer[:], nil
 	}
 	if len(buf) != ctaphid.MaxPacketSize {
-		h.logger.Warnw("discarding short HID report", "bytes", len(buf))
+		h.logger.Warnw("discarding HID report with invalid size", "bytes", len(buf))
 		return h.rxBuffer[:], nil
 	}
 

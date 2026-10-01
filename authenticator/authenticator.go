@@ -80,7 +80,9 @@ func (a *Authenticator) Process(data []byte) (resp []byte, err error) {
 		return a.clientPIN(data)
 	case CommandReset:
 		return a.reset(data)
+	case CommandSelection:
+		return a.selection(data)
 	default:
-		return nil, fmt.Errorf("unknown command 0x%x", c)
+		return nil, ctapError(statusInvalidCommand, fmt.Errorf("unknown command 0x%02x", byte(c)))
 	}
 }

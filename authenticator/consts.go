@@ -9,4 +9,6 @@ const (
 	CommandGetInfo        Command = 0x04
 	CommandClientPIN      Command = 0x06
 	CommandReset          Command = 0x07
+	// CommandSelection asks for user presence to select this authenticator.
+	CommandSelection Command = 0x0b
 )

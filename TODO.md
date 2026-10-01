@@ -76,6 +76,8 @@ when the implementation and relevant tests exist.
 
 - [x] Complete the CTAPHID path required by the browser E2E flow, including
   timeout, cancellation, concurrency, and CTAPHID/CTAP2 error separation.
+- [x] Implement and test CTAP2.1 `authenticatorSelection` (`0x0b`) for Chrome's
+  security-key selection, using the existing MVP presence behavior.
 
 ### 8. Verify the vertical slice
 
@@ -106,6 +108,11 @@ The proposed port map and target architecture are documented in
 - [x] Add explicit `just` recipes for ELF/image generation, SDP loading, and
   guarded persistent-media flashing.
 - [x] Implement the Armory Mk II USB HID adapter and target command.
+- [x] Configure the Armory OUT endpoint so a 64-byte report completes TamaGo's
+  initial receive transfer; build both storage selections.
+- [x] Confirm the first INIT responds on the corrected image after a fresh
+  hardware boot.
+- [ ] Confirm the first INIT responds after a USB endpoint restart.
 - [ ] Build the same CTAP2.1 core against the Tamago adapters.
 - [ ] Verify that selected dependencies and crypto work with Tamago.
 - [ ] Demonstrate that the protocol code and call paths remain substantially
