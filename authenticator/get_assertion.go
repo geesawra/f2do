@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
 	"github.com/geesawra/f2do/safe"
@@ -27,11 +28,24 @@ type getAssertionUser struct {
 }
 
 type getAssertionResponse struct {
-	Credential getAssertionCredential `cbor:"1,keyasint"`
-	AuthData   []byte                 `cbor:"2,keyasint"`
-	Signature  []byte                 `cbor:"3,keyasint"`
-	User       *getAssertionUser      `cbor:"4,keyasint,omitempty"`
+	Credential          getAssertionCredential `cbor:"1,keyasint"`
+	AuthData            []byte                 `cbor:"2,keyasint"`
+	Signature           []byte                 `cbor:"3,keyasint"`
+	User                *getAssertionUser      `cbor:"4,keyasint,omitempty"`
+	NumberOfCredentials uint64                 `cbor:"5,keyasint,omitempty"`
 }
+
+type getNextAssertionState struct {
+	rpID           string
+	clientDataHash []byte
+	credentials    []safe.Credential
+	next           int
+	flags          byte
+	userVerified   bool
+	expiresAt      time.Time
+}
+
+const getNextAssertionTimeout = 30 * time.Second
 
 // getAssertion implements the CTAP 2.1 authenticatorGetAssertion algorithm
 // in section 6.2.2:
@@ -41,6 +55,10 @@ type getAssertionResponse struct {
 // negotiation and options, credential discovery, implicit MVP user presence,
 // extension processing, and construction of the signed assertion.
 func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
+	a.assertionMu.Lock()
+	defer a.assertionMu.Unlock()
+	a.discardGetNextAssertion()
+
 	// Section 8 message-shape checks precede the command algorithm.
 	request, err := decodeCTAPRequest(data, "GetAssertion")
 	if err != nil {
@@ -107,12 +125,12 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
 	}
 
 	// Step 7: an allow list restricts lookup by both credential ID and RP. Its
-	// absence selects the sole discoverable credential permitted by the MVP.
+	// absence selects all discoverable credentials for the RP, newest first.
 	allowList, allowListPresent, err := decodeGetAssertionAllowList(request)
 	if err != nil {
 		return nil, err
 	}
-	credential, err := a.selectAssertionCredential(rpID, allowList, allowListPresent)
+	credentials, err := a.selectAssertionCredentials(rpID, allowList, allowListPresent)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +158,91 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	// Steps 11-13: the one-credential profile never emits numberOfCredentials.
-	// The incremented counter is covered by the ES256 signature.
+	// Steps 11-13: without an allow list, a displayless authenticator reports
+	// all matching credentials so the platform can offer account selection.
+	var numberOfCredentials uint64
+	if !allowListPresent && len(credentials) > 1 {
+		numberOfCredentials = uint64(len(credentials))
+	}
+	encoded, err := a.makeAssertionResponse(
+		credentials[0], rpID, clientDataHash, flags, !allowListPresent, userVerified, numberOfCredentials,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if numberOfCredentials > 1 {
+		a.assertion = &getNextAssertionState{
+			rpID:           rpID,
+			clientDataHash: append([]byte(nil), clientDataHash...),
+			credentials:    credentials,
+			next:           1,
+			flags:          flags,
+			userVerified:   userVerified,
+			expiresAt:      time.Now().Add(getNextAssertionTimeout),
+		}
+	}
+	return encoded, nil
+}
+
+// getNextAssertion implements CTAP 2.1 section 6.3 using the state saved by
+// the preceding multi-credential authenticatorGetAssertion response.
+func (a *Authenticator) getNextAssertion(data []byte) ([]byte, error) {
+	a.assertionMu.Lock()
+	defer a.assertionMu.Unlock()
+
+	if len(data) != 0 {
+		return nil, getAssertionError(statusInvalidLength, fmt.Errorf("GetNextAssertion request contains %d unexpected bytes", len(data)))
+	}
+	state := a.assertion
+	if state == nil {
+		return nil, getAssertionError(statusNotAllowed, errors.New("GetNextAssertion has no active GetAssertion state"))
+	}
+	if !time.Now().Before(state.expiresAt) || state.next >= len(state.credentials) {
+		a.discardGetNextAssertion()
+		return nil, getAssertionError(statusNotAllowed, errors.New("GetNextAssertion state expired or exhausted"))
+	}
+
+	encoded, err := a.makeAssertionResponse(
+		state.credentials[state.next], state.rpID, state.clientDataHash,
+		state.flags, true, state.userVerified, 0,
+	)
+	if err != nil {
+		a.discardGetNextAssertion()
+		return nil, err
+	}
+	state.next++
+	if state.next == len(state.credentials) {
+		a.discardGetNextAssertion()
+	} else {
+		state.expiresAt = time.Now().Add(getNextAssertionTimeout)
+	}
+	return encoded, nil
+}
+
+func (a *Authenticator) clearGetNextAssertion() {
+	a.assertionMu.Lock()
+	defer a.assertionMu.Unlock()
+	a.discardGetNextAssertion()
+}
+
+func (a *Authenticator) discardGetNextAssertion() {
+	if a.assertion != nil {
+		for i := range a.assertion.clientDataHash {
+			a.assertion.clientDataHash[i] = 0
+		}
+		a.assertion = nil
+	}
+}
+
+func (a *Authenticator) makeAssertionResponse(
+	credential safe.Credential,
+	rpID string,
+	clientDataHash []byte,
+	flags byte,
+	includeUser bool,
+	userVerified bool,
+	numberOfCredentials uint64,
+) ([]byte, error) {
 	counter, err := a.store.IncrementSignatureCounter(credential.ID)
 	if err != nil {
 		return nil, fmt.Errorf("increment signature counter: %w", err)
@@ -157,14 +258,12 @@ func (a *Authenticator) getAssertion(data []byte) ([]byte, error) {
 	}
 
 	response := getAssertionResponse{
-		Credential: getAssertionCredential{
-			Type: publicKeyCredentialType,
-			ID:   credential.ID,
-		},
-		AuthData:  authData,
-		Signature: signature,
+		Credential:          getAssertionCredential{Type: publicKeyCredentialType, ID: credential.ID},
+		AuthData:            authData,
+		Signature:           signature,
+		NumberOfCredentials: numberOfCredentials,
 	}
-	if !allowListPresent {
+	if includeUser {
 		response.User = &getAssertionUser{ID: cbor.ByteString(string(credential.UserID))}
 		if userVerified {
 			response.User.Name = credential.UserName
@@ -230,20 +329,23 @@ func decodeGetAssertionAllowList(request map[uint64]cbor.RawMessage) ([]credenti
 	return values, present, err
 }
 
-func (a *Authenticator) selectAssertionCredential(
+func (a *Authenticator) selectAssertionCredentials(
 	rpID string,
 	allowList []credentialDescriptor,
 	allowListPresent bool,
-) (safe.Credential, error) {
+) ([]safe.Credential, error) {
 	if !allowListPresent {
-		credential, err := a.store.FindDiscoverableCredential(rpID)
+		credentials, err := a.store.FindDiscoverableCredentials(rpID)
 		if errors.Is(err, safe.ErrCredentialNotFound) {
-			return safe.Credential{}, getAssertionError(statusNoCredentials, err)
+			return nil, getAssertionError(statusNoCredentials, err)
 		}
 		if err != nil {
-			return safe.Credential{}, fmt.Errorf("find discoverable credential: %w", err)
+			return nil, fmt.Errorf("find discoverable credentials: %w", err)
 		}
-		return credential, nil
+		if len(credentials) == 0 {
+			return nil, getAssertionError(statusNoCredentials, safe.ErrCredentialNotFound)
+		}
+		return credentials, nil
 	}
 
 	for _, descriptor := range allowList {
@@ -253,16 +355,16 @@ func (a *Authenticator) selectAssertionCredential(
 		credential, err := a.store.FindCredential(descriptor.ID)
 		switch {
 		case err == nil && credential.RPID == rpID:
-			return credential, nil
+			return []safe.Credential{credential}, nil
 		case err == nil:
 			continue
 		case errors.Is(err, safe.ErrCredentialNotFound):
 			continue
 		default:
-			return safe.Credential{}, fmt.Errorf("find allow-list credential: %w", err)
+			return nil, fmt.Errorf("find allow-list credential: %w", err)
 		}
 	}
-	return safe.Credential{}, getAssertionError(statusNoCredentials, safe.ErrCredentialNotFound)
+	return nil, getAssertionError(statusNoCredentials, safe.ErrCredentialNotFound)
 }
 
 func makeAssertionAuthData(rpID string, flags byte, counter uint32) []byte {

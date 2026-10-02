@@ -60,15 +60,15 @@ when the implementation and relevant tests exist.
 
 - [x] Implement `authenticatorMakeCredential` for ES256 discoverable
   credentials with `none` attestation.
-- [x] Enforce the MVP’s discoverable-credential and one-applicable-credential-
-  per-RP limitations.
+- [x] Support multiple discoverable credentials per RP up to backend capacity,
+  replacing only the same RP and user-ID pair.
 
 ### 5. Implement passkey authentication — `authenticatorGetAssertion` (`0x02`)
 
 - [x] Implement `authenticatorGetAssertion` with RP lookup, PIN
   authorization, signing, flags, and counters.
-- [x] Keep `authenticatorGetNextAssertion` post-MVP by ensuring the MVP does
-  not return `numberOfCredentials`.
+- [x] Return the matching credential count and implement
+  `authenticatorGetNextAssertion` for multi-account discoverable assertions.
 
 ### 6. Implement reset and state clearing — `authenticatorReset` (`0x07`)
 

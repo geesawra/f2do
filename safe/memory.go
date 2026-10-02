@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
@@ -33,6 +34,7 @@ type storedCredential struct {
 	credential Credential
 	privateKey *ecdsa.PrivateKey
 	counter    uint32
+	created    uint64
 }
 
 // Memory implements Safe using process memory. It is intended for tests and
@@ -45,6 +47,7 @@ type Memory struct {
 	token   *pinToken
 
 	credentials map[string]*storedCredential
+	nextCreated uint64
 	now         func() time.Time
 }
 
@@ -185,13 +188,13 @@ func (m *Memory) CreateCredential(params CredentialParams) (Credential, error) {
 	}
 	var replaced *storedCredential
 	for _, stored := range m.credentials {
-		if stored.credential.RPID == params.RPID {
-			if !bytes.Equal(stored.credential.UserID, params.UserID) {
-				return Credential{}, ErrCredentialExists
-			}
+		if stored.credential.RPID == params.RPID && bytes.Equal(stored.credential.UserID, params.UserID) {
 			replaced = stored
 			break
 		}
+	}
+	if m.nextCreated == ^uint64(0) {
+		return Credential{}, ErrStorageFull
 	}
 
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -235,7 +238,9 @@ func (m *Memory) CreateCredential(params CredentialParams) (Credential, error) {
 	m.credentials[string(credential.ID)] = &storedCredential{
 		credential: storedCopy,
 		privateKey: key,
+		created:    m.nextCreated + 1,
 	}
+	m.nextCreated++
 	return returnCopy, nil
 }
 
@@ -255,21 +260,58 @@ func (m *Memory) FindCredential(id []byte) (Credential, error) {
 	return credential, nil
 }
 
-// FindDiscoverableCredential returns the credential registered for an RP.
+// FindDiscoverableCredential returns the newest credential for an RP.
 func (m *Memory) FindDiscoverableCredential(rpID string) (Credential, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	var newest *storedCredential
 	for _, stored := range m.credentials {
-		if stored.credential.RPID == rpID {
-			credential, err := cloneCredential(stored.credential)
-			if err != nil {
-				return Credential{}, fmt.Errorf("copy stored credential: %w", err)
-			}
-			return credential, nil
+		if stored.credential.RPID == rpID && (newest == nil || stored.created > newest.created) {
+			newest = stored
 		}
 	}
+	if newest != nil {
+		credential, err := cloneCredential(newest.credential)
+		if err != nil {
+			return Credential{}, fmt.Errorf("copy stored credential: %w", err)
+		}
+		return credential, nil
+	}
 	return Credential{}, ErrCredentialNotFound
+}
+
+// FindDiscoverableCredentials returns credentials for an RP in creation order,
+// newest first, as required for multi-credential authenticatorGetAssertion.
+func (m *Memory) FindDiscoverableCredentials(rpID string) ([]Credential, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored := make([]*storedCredential, 0)
+	for _, candidate := range m.credentials {
+		if candidate.credential.RPID == rpID {
+			stored = append(stored, candidate)
+		}
+	}
+	if len(stored) == 0 {
+		return nil, ErrCredentialNotFound
+	}
+	sort.Slice(stored, func(i, j int) bool {
+		if stored[i].created != stored[j].created {
+			return stored[i].created > stored[j].created
+		}
+		return bytes.Compare(stored[i].credential.ID, stored[j].credential.ID) < 0
+	})
+
+	credentials := make([]Credential, 0, len(stored))
+	for _, candidate := range stored {
+		credential, err := cloneCredential(candidate.credential)
+		if err != nil {
+			return nil, fmt.Errorf("copy stored credential: %w", err)
+		}
+		credentials = append(credentials, credential)
+	}
+	return credentials, nil
 }
 
 // IncrementSignatureCounter atomically advances a credential's counter.
@@ -320,6 +362,7 @@ func (m *Memory) Reset() error {
 	m.retries = DefaultPINRetries
 	m.clearPINToken()
 	m.credentials = make(map[string]*storedCredential)
+	m.nextCreated = 0
 	return nil
 }
 

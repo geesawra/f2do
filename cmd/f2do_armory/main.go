@@ -85,9 +85,6 @@ func main() {
 		panic("selected medium has no room for the demo account record")
 	}
 	accounts := &demoStorage{medium: demoMedium}
-	if err := mountDemo(mux, demo.Options{Load: accounts.load, Save: accounts.save}); err != nil {
-		panic(fmt.Errorf("initialize demo relying party: %w", err))
-	}
 	tlsConfig, err := armoryTLSConfig()
 	if err != nil {
 		panic(fmt.Errorf("initialize HTTPS certificate: %w", err))
@@ -96,6 +93,16 @@ func main() {
 	authn, err := authenticator.New(store, l)
 	if err != nil {
 		panic(fmt.Errorf("initialize authenticator: %w", err))
+	}
+	if err := mountDemo(mux, demo.Options{
+		Load: accounts.load,
+		Save: accounts.save,
+		ResetAuthenticator: func() error {
+			_, err := authn.Process([]byte{byte(authenticator.CommandReset)})
+			return err
+		},
+	}); err != nil {
+		panic(fmt.Errorf("initialize demo relying party: %w", err))
 	}
 
 	arbitrator, err := ctaphid.NewArbitrator(authn.Process, l)

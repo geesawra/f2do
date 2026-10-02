@@ -11,7 +11,8 @@ import (
 
 const (
 	armoryRecordMagic      = "F2DO"
-	armoryRecordVersion    = 2
+	armoryRecordVersion    = 3
+	armoryLegacyVersion    = 2
 	armoryRecordSize       = 4 * 1024
 	armoryRecordHeaderSize = 12
 	armoryMaxCredentials   = 4
@@ -35,6 +36,7 @@ type armoryCredentialRecord struct {
 	userName        string
 	userDisplayName string
 	counter         uint32
+	created         uint64
 }
 
 type armoryPersistentState struct {
@@ -58,6 +60,7 @@ type armoryWireCredential struct {
 	UserName        []byte `json:"n,omitempty"`
 	UserDisplayName []byte `json:"d,omitempty"`
 	Counter         uint32 `json:"c"`
+	Created         uint64 `json:"o,omitempty"`
 }
 
 func newArmoryPersistentState() armoryPersistentState {
@@ -90,6 +93,7 @@ func encodeArmoryRecord(state armoryPersistentState) ([]byte, error) {
 			UserName:        []byte(credential.userName),
 			UserDisplayName: []byte(credential.userDisplayName),
 			Counter:         credential.counter,
+			Created:         credential.created,
 		})
 	}
 
@@ -119,7 +123,7 @@ func decodeArmoryRecord(record []byte) (armoryPersistentState, error) {
 	}
 	payloadLength := int(binary.LittleEndian.Uint16(record[6:8]))
 	if string(record[:len(armoryRecordMagic)]) != armoryRecordMagic ||
-		record[4] != armoryRecordVersion ||
+		(record[4] != armoryRecordVersion && record[4] != armoryLegacyVersion) ||
 		record[5] != 0 ||
 		payloadLength == 0 ||
 		payloadLength > armoryRecordSize-armoryRecordHeaderSize {
@@ -171,6 +175,7 @@ func decodeArmoryRecord(record []byte) (armoryPersistentState, error) {
 		credential.userName = string(wireCredential.UserName)
 		credential.userDisplayName = string(wireCredential.UserDisplayName)
 		credential.counter = wireCredential.Counter
+		credential.created = wireCredential.Created
 		if err := validateArmoryCredentialRecord(*credential); err != nil {
 			return armoryPersistentState{}, errArmoryRecordInvalid
 		}
@@ -197,7 +202,9 @@ func validateArmoryPersistentState(state armoryPersistentState) error {
 		for j := 0; j < i; j++ {
 			previous := state.credentials[j]
 			if previous.used &&
-				(bytes.Equal(previous.id[:], credential.id[:]) || previous.rpID == credential.rpID) {
+				(bytes.Equal(previous.id[:], credential.id[:]) ||
+					(previous.rpID == credential.rpID && bytes.Equal(previous.userID, credential.userID)) ||
+					(previous.created != 0 && previous.created == credential.created)) {
 				return errArmoryStateInvalid
 			}
 		}

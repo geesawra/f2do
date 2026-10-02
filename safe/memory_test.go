@@ -389,21 +389,24 @@ func TestMemoryCredentialReplacement(t *testing.T) {
 	}
 }
 
-func TestMemoryCredentialRejectsDifferentUserForRP(t *testing.T) {
+func TestMemoryCredentialStoresDifferentUsersForRP(t *testing.T) {
 	m := NewMemory()
 	first, err := m.CreateCredential(CredentialParams{RPID: "example.com", UserID: []byte("first")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.CreateCredential(CredentialParams{RPID: "example.com", UserID: []byte("second")}); !errors.Is(err, ErrCredentialExists) {
-		t.Fatalf("different-user credential error = %v, want ErrCredentialExists", err)
+	second, err := m.CreateCredential(CredentialParams{RPID: "example.com", UserID: []byte("second")})
+	if err != nil {
+		t.Fatalf("different-user credential: %v", err)
 	}
-	found, err := m.FindDiscoverableCredential("example.com")
+	found, err := m.FindDiscoverableCredentials("example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(found.ID, first.ID) || !bytes.Equal(found.UserID, []byte("first")) {
-		t.Fatalf("failed creation changed stored credential: %#v", found)
+	if len(found) != 2 ||
+		!bytes.Equal(found[0].ID, second.ID) || !bytes.Equal(found[0].UserID, []byte("second")) ||
+		!bytes.Equal(found[1].ID, first.ID) || !bytes.Equal(found[1].UserID, []byte("first")) {
+		t.Fatalf("discoverable credentials = %#v, want newest second then first", found)
 	}
 
 	other, err := m.CreateCredential(CredentialParams{RPID: "other.example", UserID: []byte("second")})
@@ -441,27 +444,22 @@ func TestMemoryCredentialCreationIsAtomic(t *testing.T) {
 	group.Wait()
 	close(results)
 
-	var created Credential
 	successes := 0
 	for result := range results {
-		if result.err == nil {
-			successes++
-			created = result.credential
-			continue
+		if result.err != nil {
+			t.Fatalf("concurrent credential creation: %v", result.err)
 		}
-		if !errors.Is(result.err, ErrCredentialExists) {
-			t.Fatalf("concurrent creation error = %v, want ErrCredentialExists", result.err)
-		}
+		successes++
 	}
-	if successes != 1 {
-		t.Fatalf("successful creations = %d, want 1", successes)
+	if successes != workers {
+		t.Fatalf("successful creations = %d, want %d", successes, workers)
 	}
-	found, err := m.FindDiscoverableCredential("example.com")
+	found, err := m.FindDiscoverableCredentials("example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(found.ID, created.ID) {
-		t.Fatalf("stored credential ID = %x, created ID = %x", found.ID, created.ID)
+	if len(found) != workers {
+		t.Fatalf("stored credentials = %d, want %d", len(found), workers)
 	}
 }
 

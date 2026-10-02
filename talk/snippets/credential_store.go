@@ -7,7 +7,10 @@ type CredentialStore interface {
 	// FindCredential looks up a credential by ID.
 	FindCredential(id []byte) (Credential, error)
 
-	// FindDiscoverableCredential finds one for an RP.
+	// FindDiscoverableCredentials finds RP credentials newest first.
+	FindDiscoverableCredentials(rpID string) ([]Credential, error)
+
+	// FindDiscoverableCredential returns the newest credential for an RP.
 	FindDiscoverableCredential(rpID string) (Credential, error)
 
 	// IncrementSignatureCounter atomically advances its counter.

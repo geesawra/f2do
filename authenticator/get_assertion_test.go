@@ -20,7 +20,16 @@ func TestGetAssertionPINAuthorizedDiscoverableSuccess(t *testing.T) {
 	if err := store.SetPIN([]byte("1234")); err != nil {
 		t.Fatal(err)
 	}
-	credential := createAssertionCredential(t, store, "example.com")
+	olderCredential := createAssertionCredential(t, store, "example.com")
+	credential, err := store.CreateCredential(safe.CredentialParams{
+		RPID:            "example.com",
+		UserID:          []byte("second-user"),
+		UserName:        "second@example.com",
+		UserDisplayName: "Second User",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	hash := bytes.Repeat([]byte{0x42}, sha256.Size)
 	token := issueTestPINToken(t, store, safe.PermissionGetAssertion, "example.com")
 	request := validGetAssertionRequest(hash, "example.com")
@@ -33,11 +42,25 @@ func TestGetAssertionPINAuthorizedDiscoverableSuccess(t *testing.T) {
 	assertCanonicalCBOR(t, encoded)
 	response := decodeGetAssertionResponse(t, encoded)
 	assertAssertionResponse(t, response, credential, hash, "example.com", authDataFlagUserPresent|authDataFlagUserVerified, 1)
+	if response.NumberOfCredentials != 2 {
+		t.Fatalf("numberOfCredentials = %d, want 2", response.NumberOfCredentials)
+	}
 	if response.User == nil || !bytes.Equal(response.User.ID.Bytes(), credential.UserID) ||
 		response.User.Name != credential.UserName || response.User.DisplayName != credential.UserDisplayName {
 		t.Fatalf("user = %+v, want full verified user metadata", response.User)
 	}
-	assertAssertionResponseKeys(t, encoded, true)
+	assertAssertionResponseKeys(t, encoded, true, 2)
+
+	nextEncoded, err := a.Process([]byte{byte(CommandGetNextAssertion)})
+	if err != nil {
+		t.Fatalf("GetNextAssertion: %v", err)
+	}
+	nextResponse := decodeGetAssertionResponse(t, nextEncoded)
+	assertAssertionResponse(t, nextResponse, olderCredential, hash, "example.com", authDataFlagUserPresent|authDataFlagUserVerified, 1)
+	if nextResponse.NumberOfCredentials != 0 {
+		t.Fatalf("next numberOfCredentials = %d, want omitted", nextResponse.NumberOfCredentials)
+	}
+	assertAssertionResponseKeys(t, nextEncoded, true)
 
 	mac := hmac.New(sha256.New, token)
 	_, _ = mac.Write(hash)
@@ -476,7 +499,7 @@ func assertAssertionResponse(
 	}
 }
 
-func assertAssertionResponseKeys(t *testing.T, encoded []byte, wantUser bool) {
+func assertAssertionResponseKeys(t *testing.T, encoded []byte, wantUser bool, wantCount ...uint64) {
 	t.Helper()
 	var envelope map[uint64]cbor.RawMessage
 	if err := cbor.Unmarshal(encoded, &envelope); err != nil {
@@ -488,7 +511,17 @@ func assertAssertionResponseKeys(t *testing.T, encoded []byte, wantUser bool) {
 	if (envelope[4] != nil) != wantUser {
 		t.Fatalf("user presence = %t, want %t", envelope[4] != nil, wantUser)
 	}
-	if envelope[5] != nil {
-		t.Fatal("response contains numberOfCredentials")
+	if len(wantCount) == 0 {
+		if envelope[5] != nil {
+			t.Fatal("response contains numberOfCredentials")
+		}
+		return
+	}
+	var count uint64
+	if err := cbor.Unmarshal(envelope[5], &count); err != nil {
+		t.Fatalf("decode numberOfCredentials: %v", err)
+	}
+	if count != wantCount[0] {
+		t.Fatalf("numberOfCredentials = %d, want %d", count, wantCount[0])
 	}
 }

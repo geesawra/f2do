@@ -17,14 +17,19 @@ const (
 	maxAccountStateSize = 1 << 20
 )
 
-// Options configures optional durable account storage. Load and Save must both
-// be set or both be nil. Sessions and pending login challenges remain in memory.
+// Options configures optional durable account storage and authenticator reset.
+// Load and Save must both be set or both be nil. Sessions and pending login
+// challenges are memory-only and are cleared by reset.
 type Options struct {
 	// Load returns saved account state, or an empty slice when none exists.
 	Load func() ([]byte, error)
 	// Save stores replacement account state before returning. An error prevents the
 	// new account or passkey record from being published in memory.
 	Save func([]byte) error
+	// ResetAuthenticator resets the attached authenticator when configured. The
+	// demo reset also clears its saved accounts, sessions, and pending logins.
+	// The demo omits its reset button when this callback is nil.
+	ResetAuthenticator func() error
 }
 
 // NewWithOptions creates a relying-party handler with optional durable accounts.
@@ -47,6 +52,7 @@ func NewWithOptions(rpID, origin string, options Options) (http.Handler, error) 
 		}
 		server.save = options.Save
 	}
+	server.resetAuthenticator = options.ResetAuthenticator
 	return server.handler(), nil
 }
 
@@ -122,27 +128,47 @@ func (s *demoServer) saveUser(candidate *demoUser) error {
 	if s.save == nil {
 		return nil
 	}
-	state := accountState{Version: accountStateVersion, RPID: s.rpID}
-	state.Accounts = make([]savedAccount, 0, len(s.usersByName)+1)
-	for username, u := range s.usersByName {
-		if username == candidate.username {
-			continue
-		}
-		state.Accounts = append(state.Accounts, savedAccount{Username: u.username, UserID: u.userID, Passkeys: u.passkeys})
-	}
-	state.Accounts = append(state.Accounts, savedAccount{
-		Username: candidate.username, UserID: candidate.userID, Passkeys: candidate.passkeys,
-	})
-	slices.SortFunc(state.Accounts, func(a, b savedAccount) int { return strings.Compare(a.Username, b.Username) })
-	data, err := json.Marshal(state)
+	data, err := s.accountStateLocked(candidate)
 	if err != nil {
-		return fmt.Errorf("encode account state: %w", err)
-	}
-	if len(data) > maxAccountStateSize {
-		return fmt.Errorf("account state exceeds %d bytes", maxAccountStateSize)
+		return err
 	}
 	if err := s.save(data); err != nil {
 		return fmt.Errorf("save account state: %w", err)
 	}
 	return nil
+}
+
+// accountStateLocked serializes the current accounts, optionally replacing the
+// account with candidate. It requires s.mu to be locked.
+func (s *demoServer) accountStateLocked(candidate *demoUser) ([]byte, error) {
+	state := accountState{Version: accountStateVersion, RPID: s.rpID}
+	capacity := len(s.usersByName)
+	if candidate != nil {
+		capacity++
+	}
+	state.Accounts = make([]savedAccount, 0, capacity)
+	for username, u := range s.usersByName {
+		if candidate != nil && username == candidate.username {
+			continue
+		}
+		state.Accounts = append(state.Accounts, savedAccount{Username: u.username, UserID: u.userID, Passkeys: u.passkeys})
+	}
+	if candidate != nil {
+		state.Accounts = append(state.Accounts, savedAccount{
+			Username: candidate.username, UserID: candidate.userID, Passkeys: candidate.passkeys,
+		})
+	}
+	return encodeAccountState(state)
+}
+
+func encodeAccountState(state accountState) ([]byte, error) {
+	slices.SortFunc(state.Accounts, func(a, b savedAccount) int { return strings.Compare(a.Username, b.Username) })
+	data, err := json.Marshal(state)
+	if err != nil {
+		return nil, fmt.Errorf("encode account state: %w", err)
+	}
+	if len(data) > maxAccountStateSize {
+		return nil, fmt.Errorf("account state exceeds %d bytes", maxAccountStateSize)
+	}
+	return data, nil
 }

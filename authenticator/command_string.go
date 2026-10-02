@@ -13,19 +13,20 @@ func _() {
 	_ = x[CommandGetInfo-4]
 	_ = x[CommandClientPIN-6]
 	_ = x[CommandReset-7]
+	_ = x[CommandGetNextAssertion-8]
 	_ = x[CommandSelection-11]
 }
 
 const (
 	_Command_name_0 = "CommandMakeCredentialCommandGetAssertion"
 	_Command_name_1 = "CommandGetInfo"
-	_Command_name_2 = "CommandClientPINCommandReset"
+	_Command_name_2 = "CommandClientPINCommandResetCommandGetNextAssertion"
 	_Command_name_3 = "CommandSelection"
 )
 
 var (
 	_Command_index_0 = [...]uint8{0, 21, 40}
-	_Command_index_2 = [...]uint8{0, 16, 28}
+	_Command_index_2 = [...]uint8{0, 16, 28, 51}
 )
 
 func (i Command) String() string {
@@ -35,7 +36,7 @@ func (i Command) String() string {
 		return _Command_name_0[_Command_index_0[i]:_Command_index_0[i+1]]
 	case i == 4:
 		return _Command_name_1
-	case 6 <= i && i <= 7:
+	case 6 <= i && i <= 8:
 		i -= 6
 		return _Command_name_2[_Command_index_2[i]:_Command_index_2[i+1]]
 	case i == 11:

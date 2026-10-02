@@ -10,6 +10,7 @@ const (
 	statusCredentialExcluded     byte = 0x19
 	statusUnsupportedAlgorithm   byte = 0x26
 	statusKeyStoreFull           byte = 0x28
+	statusNotAllowed             byte = 0x30
 	statusUnsupportedOption      byte = 0x2b
 	statusInvalidOption          byte = 0x2c
 	statusNoCredentials          byte = 0x2e

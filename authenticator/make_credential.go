@@ -216,7 +216,7 @@ func (a *Authenticator) makeCredential(data []byte) ([]byte, error) {
 		UserDisplayName: user.DisplayName,
 	})
 	if err != nil {
-		if errors.Is(err, safe.ErrCredentialExists) || errors.Is(err, safe.ErrStorageFull) {
+		if errors.Is(err, safe.ErrStorageFull) {
 			return nil, makeCredentialError(statusKeyStoreFull, err)
 		}
 		if errors.Is(err, safe.ErrInvalidCredential) {

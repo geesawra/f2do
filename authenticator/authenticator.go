@@ -15,7 +15,10 @@ var errNilUserPresence = errors.New("user presence is nil")
 type Authenticator struct {
 	l            *zap.SugaredLogger
 	store        safe.Safe
+	processMu    sync.Mutex
 	clientPINMu  sync.Mutex
+	assertionMu  sync.Mutex
+	assertion    *getNextAssertionState
 	protocol2    *pinUvAuthProtocol2
 	userPresence UserPresence
 	pinFailures  uint8
@@ -62,10 +65,15 @@ func (a *Authenticator) Process(data []byte) (resp []byte, err error) {
 	if len(data) == 0 {
 		return nil, ctaphid.Error{Err: fmt.Errorf("missing CTAP command byte"), Byte: ctaphid.ErrInvalidLen}
 	}
+	a.processMu.Lock()
+	defer a.processMu.Unlock()
 
 	c := Command(data[0])
 
 	data = data[1:]
+	if c != CommandGetAssertion && c != CommandGetNextAssertion {
+		a.clearGetNextAssertion()
+	}
 
 	a.l.Debugln("command:", c)
 
@@ -74,6 +82,8 @@ func (a *Authenticator) Process(data []byte) (resp []byte, err error) {
 		return a.makeCredential(data)
 	case CommandGetAssertion:
 		return a.getAssertion(data)
+	case CommandGetNextAssertion:
+		return a.getNextAssertion(data)
 	case CommandGetInfo:
 		return a.getInfo()
 	case CommandClientPIN:

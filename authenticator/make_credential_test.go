@@ -480,10 +480,11 @@ func TestMakeCredentialExcludeListRPIsolation(t *testing.T) {
 
 func TestMakeCredentialStorageFailureConsumesToken(t *testing.T) {
 	store := safe.NewMemory()
-	a := newTestAuthenticator(t, store)
 	if _, err := store.CreateCredential(safe.CredentialParams{RPID: "example.com", UserID: []byte("first")}); err != nil {
 		t.Fatal(err)
 	}
+	a := newTestAuthenticator(t, store)
+	a.store = &createCredentialErrorSafe{Safe: store, err: safe.ErrStorageFull}
 	if err := store.SetPIN([]byte("1234")); err != nil {
 		t.Fatal(err)
 	}

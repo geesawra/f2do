@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -239,6 +240,7 @@ func (s *armorySafe) CreateCredential(params CredentialParams) (Credential, erro
 
 	replacement := -1
 	free := -1
+	newestOrder := uint64(0)
 	for i := range s.state.credentials {
 		credential := s.state.credentials[i]
 		if !credential.used {
@@ -247,18 +249,20 @@ func (s *armorySafe) CreateCredential(params CredentialParams) (Credential, erro
 			}
 			continue
 		}
-		if credential.rpID == params.RPID {
-			if !bytes.Equal(credential.userID, params.UserID) {
-				return Credential{}, ErrCredentialExists
-			}
+		if credential.created > newestOrder {
+			newestOrder = credential.created
+		}
+		if credential.rpID == params.RPID && bytes.Equal(credential.userID, params.UserID) {
 			replacement = i
-			break
 		}
 	}
 	if replacement < 0 {
 		replacement = free
 	}
 	if replacement < 0 {
+		return Credential{}, ErrStorageFull
+	}
+	if newestOrder == ^uint64(0) {
 		return Credential{}, ErrStorageFull
 	}
 
@@ -288,6 +292,7 @@ func (s *armorySafe) CreateCredential(params CredentialParams) (Credential, erro
 		userID:          cloneBytes(params.UserID),
 		userName:        params.UserName,
 		userDisplayName: params.UserDisplayName,
+		created:         newestOrder + 1,
 	}
 	if err := s.persistLocked(next); err != nil {
 		return Credential{}, err
@@ -313,16 +318,52 @@ func (s *armorySafe) FindCredential(id []byte) (Credential, error) {
 	return s.credentialLocked(index)
 }
 
-// FindDiscoverableCredential looks up the credential registered for an RP.
+// FindDiscoverableCredential returns the newest credential for an RP.
 func (s *armorySafe) FindDiscoverableCredential(rpID string) (Credential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	newest := -1
 	for i := range s.state.credentials {
-		if s.state.credentials[i].used && s.state.credentials[i].rpID == rpID {
-			return s.credentialLocked(i)
+		credential := s.state.credentials[i]
+		if credential.used && credential.rpID == rpID &&
+			(newest < 0 || credential.created > s.state.credentials[newest].created) {
+			newest = i
 		}
 	}
-	return Credential{}, ErrCredentialNotFound
+	if newest < 0 {
+		return Credential{}, ErrCredentialNotFound
+	}
+	return s.credentialLocked(newest)
+}
+
+// FindDiscoverableCredentials returns all credentials for an RP, newest first.
+func (s *armorySafe) FindDiscoverableCredentials(rpID string) ([]Credential, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	indices := make([]int, 0, armoryMaxCredentials)
+	for i := range s.state.credentials {
+		credential := s.state.credentials[i]
+		if credential.used && credential.rpID == rpID {
+			indices = append(indices, i)
+		}
+	}
+	if len(indices) == 0 {
+		return nil, ErrCredentialNotFound
+	}
+	sort.SliceStable(indices, func(i, j int) bool {
+		return s.state.credentials[indices[i]].created > s.state.credentials[indices[j]].created
+	})
+
+	credentials := make([]Credential, 0, len(indices))
+	for _, index := range indices {
+		credential, err := s.credentialLocked(index)
+		if err != nil {
+			return nil, err
+		}
+		credentials = append(credentials, credential)
+	}
+	return credentials, nil
 }
 
 // IncrementSignatureCounter atomically advances and persists a credential

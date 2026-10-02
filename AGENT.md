@@ -148,9 +148,19 @@ unless a concrete end-to-end target requires CTAP2.0 compatibility.
 - increment the signature counter atomically; and
 - sign `authenticatorData || clientDataHash` with the selected credential.
 
-The MVP MUST enforce at most one applicable credential per RP and MUST NOT
-return `numberOfCredentials`. `authenticatorGetNextAssertion` (`0x08`) is
-post-MVP and MUST NOT block the initial registration/login flow.
+When `allowList` is omitted, the authenticator MUST enumerate discoverable
+credentials for the RP in reverse creation order. If more than one credential
+matches, this displayless authenticator MUST return `numberOfCredentials` and
+retain the request state needed by `authenticatorGetNextAssertion` (`0x08`).
+Each next-assertion response MUST use the next credential and omit
+`numberOfCredentials`; the sequence MUST expire after 30 seconds of inactivity.
+When an allow list is present, the authenticator MUST select one matching
+credential and MUST NOT return `numberOfCredentials`.
+
+Credential storage MUST allow distinct user IDs for the same RP while
+capacity remains. Creating a credential for the same RP and user ID MUST
+replace that account's existing credential. Storage exhaustion MUST return
+`CTAP2_ERR_KEY_STORE_FULL`.
 
 ### 6. Implement reset and state clearing
 
@@ -317,8 +327,10 @@ Never weaken validation merely to make a client test pass.
 - `authenticatorGetAssertion` requires correct credential lookup, RP binding,
   signature generation, sign-counter handling, and
   user-presence/user-verification flags.
-- `authenticatorGetNextAssertion` is post-MVP. The MVP limits each RP to one
-  applicable credential and does not return `numberOfCredentials`.
+- `authenticatorGetNextAssertion` is a stateful continuation of
+  `authenticatorGetAssertion`. Preserve request bindings, credential ordering,
+  and the 30-second continuation window, and clear this state on unrelated
+  commands.
 - Client PIN and PIN/UV authorization are security protocols, not just a PIN
   comparison. Implement the negotiated protocol, shared-secret/key agreement,
   encryption, authentication, permissions, retries, token lifetime, and

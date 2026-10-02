@@ -32,8 +32,9 @@ var (
 	ErrTokenRPBinding = errors.New("invalid PIN/UV token RP binding")
 	// ErrCredentialNotFound indicates that a credential lookup found nothing.
 	ErrCredentialNotFound = errors.New("credential not found")
-	// ErrCredentialExists indicates that an RP already has a credential for a
-	// different user account, which violates the MVP credential constraint.
+	// ErrCredentialExists is retained for compatibility. CreateCredential
+	// replaces the credential for a matching RP and user ID, and stores
+	// credentials for distinct user IDs independently.
 	ErrCredentialExists = errors.New("credential already exists")
 	// ErrStorageFull indicates that the Safe cannot store another credential.
 	ErrStorageFull = errors.New("safe storage full")
@@ -120,8 +121,12 @@ type CredentialStore interface {
 	CreateCredential(params CredentialParams) (Credential, error)
 	// FindCredential looks up a credential by credential ID.
 	FindCredential(id []byte) (Credential, error)
-	// FindDiscoverableCredential finds the MVP credential for an RP.
+	// FindDiscoverableCredential returns the newest discoverable credential
+	// for an RP. It is retained for callers that only need one match.
 	FindDiscoverableCredential(rpID string) (Credential, error)
+	// FindDiscoverableCredentials returns all discoverable credentials for an
+	// RP, newest first. It returns ErrCredentialNotFound if there are no matches.
+	FindDiscoverableCredentials(rpID string) ([]Credential, error)
 	// IncrementSignatureCounter atomically advances a credential counter.
 	IncrementSignatureCounter(id []byte) (uint32, error)
 	// Sign signs a SHA-256 digest with a credential's private key.

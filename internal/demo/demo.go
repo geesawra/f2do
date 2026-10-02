@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -51,7 +52,7 @@ body, code, kbd, pre, samp { font-family: "Atkinson Hyperlegible Next", sans-ser
       </header>
       <section class="card">
         <div class="card-body">
-          <p class="text-muted">A tiny passkey relying party using your browser to talk to the experimental authenticator over USB. Create a discoverable credential, then sign in with it.</p>
+          <p class="text-muted">A tiny passkey relying party using your browser to talk to the experimental authenticator over USB. Create discoverable credentials for multiple accounts, then leave Account empty to choose one at sign-in.</p>
           <div class="form-group">
             <label for="username">Account</label>
             <input class="form-control" id="username" value="demo@example.com" autocomplete="username">
@@ -61,6 +62,7 @@ body, code, kbd, pre, samp { font-family: "Atkinson Hyperlegible Next", sans-ser
             <button id="register" class="btn btn-primary mr-1 mb-1">Create passkey</button>
             <button id="login" class="btn btn-outline-secondary mr-1 mb-1">Sign in</button>
             <button id="logout" class="btn btn-outline-secondary mb-1">Sign out</button>
+            {{RESET_BUTTON}}
           </div>
           <div id="status" class="small text-muted mt-3" role="status" aria-live="polite">Ready.</div>
           <div class="mt-4">
@@ -145,6 +147,17 @@ byID("logout").onclick = () => run(async () => {
   show("Signed out. The passkey remains ready for a discoverable login.")
 })
 
+if (byID("reset")) byID("reset").onclick = () => run(async () => {
+  if (!confirm("Reset the authenticator and demo? This permanently clears the authenticator PIN and credentials, all demo accounts and passkeys, sessions, and pending logins.")) return
+  status.textContent = "Resetting the authenticator and demo…"
+  status.classList.remove("text-danger")
+  status.classList.add("text-muted")
+  await request("/api/authenticator/reset")
+  byID("username").value = ""
+  events.textContent = ""
+  show("Reset complete. The authenticator and demo accounts are clear.")
+})
+
 addEventListener("unhandledrejection", event => show(String(event.reason), true))
 note("Demo relying party loaded.")
 </script>
@@ -170,11 +183,12 @@ type demoServer struct {
 	rpID string
 	save func([]byte) error
 
-	mu          sync.RWMutex
-	usersByName map[string]*demoUser
-	usersByID   map[string]*demoUser
-	sessions    map[string]string
-	requests    sync.Map
+	mu                 sync.RWMutex
+	usersByName        map[string]*demoUser
+	usersByID          map[string]*demoUser
+	sessions           map[string]string
+	requests           sync.Map
+	resetAuthenticator func() error
 }
 
 // New creates a relying-party HTTP handler for rpID and origin. Accounts,
@@ -211,12 +225,19 @@ func (s *demoServer) handler() http.Handler {
 	mux.HandleFunc("POST /api/login/options", s.handleLoginOptions)
 	mux.HandleFunc("POST /api/login/complete", s.handleLoginComplete)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	if s.resetAuthenticator != nil {
+		mux.HandleFunc("POST /api/authenticator/reset", s.handleAuthenticatorReset)
+	}
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
 }
 
 func (s *demoServer) handleIndex(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, page)
+	resetButton := ""
+	if s.resetAuthenticator != nil {
+		resetButton = `<button id="reset" class="btn btn-outline-danger mb-1">Reset authenticator and demo</button>`
+	}
+	_, _ = io.WriteString(w, strings.Replace(page, "{{RESET_BUTTON}}", resetButton, 1))
 }
 
 func (s *demoServer) handleFont(w http.ResponseWriter, _ *http.Request) {
@@ -409,7 +430,10 @@ func (s *demoServer) handleLoginComplete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.signIn(w, u.username)
+	if !s.signInUser(w, u) {
+		http.Error(w, "login failed", http.StatusUnauthorized)
+		return
+	}
 	writeJSON(w, struct {
 		Username     string `json:"username"`
 		UserVerified bool   `json:"userVerified"`
@@ -437,11 +461,90 @@ func (s *demoServer) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *demoServer) handleAuthenticatorReset(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	previous, err := s.accountStateLocked(nil)
+	if err != nil {
+		s.mu.Unlock()
+		log.Printf("encode demo accounts for reset: %v", err)
+		http.Error(w, "could not reset demo", http.StatusInternalServerError)
+		return
+	}
+	if s.save != nil {
+		empty, err := encodeAccountState(accountState{
+			Version:  accountStateVersion,
+			RPID:     s.rpID,
+			Accounts: []savedAccount{},
+		})
+		if err != nil {
+			s.mu.Unlock()
+			log.Printf("encode empty demo accounts: %v", err)
+			http.Error(w, "could not reset demo", http.StatusInternalServerError)
+			return
+		}
+		if err := s.save(empty); err != nil {
+			resetErr := fmt.Errorf("save empty demo accounts: %w", err)
+			if rollbackErr := s.save(previous); rollbackErr != nil {
+				resetErr = errors.Join(resetErr, fmt.Errorf("restore demo accounts: %w", rollbackErr))
+			}
+			s.mu.Unlock()
+			log.Printf("reset demo: %v", resetErr)
+			http.Error(w, "could not reset demo", http.StatusInternalServerError)
+			return
+		}
+	}
+	if err := s.resetAuthenticator(); err != nil {
+		resetErr := fmt.Errorf("reset authenticator: %w", err)
+		if s.save != nil {
+			if rollbackErr := s.save(previous); rollbackErr != nil {
+				resetErr = errors.Join(resetErr, fmt.Errorf("restore demo accounts: %w", rollbackErr))
+			}
+		}
+		s.mu.Unlock()
+		log.Printf("reset demo: %v", resetErr)
+		http.Error(w, "could not reset authenticator", http.StatusInternalServerError)
+		return
+	}
+	s.usersByName = make(map[string]*demoUser)
+	s.usersByID = make(map[string]*demoUser)
+	s.sessions = make(map[string]string)
+	s.requests.Range(func(key, _ any) bool {
+		s.requests.Delete(key)
+		return true
+	})
+	s.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *demoServer) signIn(w http.ResponseWriter, username string) {
 	token := rand.Text()
 	s.mu.Lock()
 	s.sessions[token] = username
 	s.mu.Unlock()
+	s.setSessionCookie(w, token)
+}
+
+func (s *demoServer) signInUser(w http.ResponseWriter, user *demoUser) bool {
+	token := rand.Text()
+	s.mu.Lock()
+	if s.usersByID[user.userID] != user {
+		s.mu.Unlock()
+		return false
+	}
+	s.sessions[token] = user.username
+	s.mu.Unlock()
+	s.setSessionCookie(w, token)
+	return true
+}
+
+func (s *demoServer) setSessionCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,

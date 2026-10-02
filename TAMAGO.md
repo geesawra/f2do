@@ -115,11 +115,13 @@ The interface contains no filesystem, Linux, CAAM, or USB types. If a later
 Armory implementation invalidates one of these assumptions, stop at that
 operation and report the exact common-interface change before proceeding.
 
-The finite-storage error-contract addition is now defined: `CreateCredential`
-uses the exported `safe.ErrStorageFull` sentinel when a fixed record has no
-available credential capacity, and the authenticator maps it alongside
-`ErrCredentialExists` to CTAP `KEY_STORE_FULL` rather than converting it into a
-generic failure. This does not change any method signature.
+The finite-storage error contract uses the exported `safe.ErrStorageFull`
+sentinel when the four credential records have no available slot, and the
+authenticator maps it to CTAP `KEY_STORE_FULL`. Distinct user IDs for one RP
+occupy separate records; creating again for the same RP and user ID replaces
+that account's credential. Credential creation order is persisted so
+multi-account assertions can enumerate newest first. Record version 3 reads
+version-2 records and adds a zero creation order for their legacy credentials.
 
 ### 1. Review the Safe boundary and derive keys with DCP
 
