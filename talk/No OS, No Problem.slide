@@ -211,15 +211,29 @@ Runs `go test -fuzz` for all targets concurrently, with **eight workers total**.
 - Check response sizes, channels, lengths, and sequence numbers
 - Round-trip PING/CBOR messages and compare payloads
 
-**The round-trip seeds caught payload bytes being mistaken for a HID error report.**
-
 : The previous test changes one sequence byte and checks one expected error. Here, two fuzz targets explore more inputs against the same CTAPHID core used by the firmware. `FuzzProcess` takes arbitrary bytes, tries them as a standalone report and as a stream of 64-byte reports with a possibly short final report. It keeps one handler for the stream, so earlier reports can affect later ones. The corpus includes valid messages at packet-size boundaries, maximum-length messages, truncated and oversized reports, invalid sequence numbers, INIT resynchronization, and interleaved channels. Apart from a bound on total input size, malformed lengths are not filtered out.
 : Whenever the handler returns a response, an independent test decoder checks its report sizes, channel IDs, declared payload length, continuation sequence, and one-byte HID error payload. The decoder does not reuse the production parser. An incomplete request may correctly return no response. Inputs shorter than a channel ID return a Go error. A no-op logger keeps logging from dominating the fuzz run.
 : `FuzzProcessRoundTrip` varies the channel, command choice, and payload while constructing valid PING and CBOR messages. PING must echo the payload exactly. For CBOR, a test echo handler must receive the exact reassembled request once, after the last report, and return the same payload with the success status byte prepended. CBOR echo inputs leave room for that extra byte. This checks correctness as well as crashes; the handler is a test substitute, so this does not exercise CTAP command semantics, cryptography, or USB hardware.
-: The new round-trip seeds exposed a real bug before the fix: a 64-byte payload containing `0xbf` at byte 4 could be mistaken for an already-framed HID error. PING payloads, and CBOR replies after adding their status byte, could bypass normal framing and produce the wrong channel/header. The fix tracks which command handlers actually constructed a framed error, rather than classifying arbitrary PING or CBOR payload bytes as reports. Both failing payloads remain regression seeds. This finding came from the new seeds, not a long fuzz campaign.
 : Adding an explicit no-CANCEL-response check exposed another bug: the handler returned no payload for CANCEL, but the outer function still wrapped it in an empty CANCEL response. The fix returns before response framing. A regression test checks both the absence of a CANCEL reply and that a subsequent PING on the same channel still works. These examples show why useful assertions matter alongside varied inputs.
 : `just fuzz 12h` discovers fuzz targets across the module and runs them concurrently for up to 12 hours each. The runner shares a total budget of eight workers: with these two targets, each gets `GOMAXPROCS=4` and `-parallel=4`. It stops the other processes if a target fails or the run is interrupted, and prefixes progress output with the target name. Go saves failing inputs under the target package’s `testdata/fuzz/<target>` directory; keep those files to reproduce and share a finding. Passing runs provide useful coverage, not proof of correctness.
 : Reference: CTAP USB framing, sequencing, PING, and ERROR requirements: https://fidoalliance.org/specs/fido-v2.2-rd-20230321/fido-client-to-authenticator-protocol-v2.2-rd-20230321.html#usb-message-and-packet-structure
+
+## A PING payload mistaken for a HID error
+
+**The seed and the old check, inlined**
+
+.code snippets/fuzz_error_before.go
+
+**The fix: mark HID errors when constructing them**
+
+.code snippets/fuzz_error_after.go
+
+Expected: **two PING reports**. Before the fix: **one raw payload**.
+
+: Here is a concrete failure from the new round-trip seeds. PING must echo arbitrary payload bytes. This seed is 64 zero bytes with byte 4 changed to `0xbf`, the CTAPHID_ERROR command byte. The old code ran `isFramedError` against every command handler's response. Its entire check was a 64-byte length and `0xbf` at index 4; the first snippet inlines the PING echo and that helper so the mistake is visible. `fullResp` is the echoed PING payload at this point, without a HID header.
+: That check interpreted the fifth payload byte as a command byte and returned the payload directly as a complete HID report. With channel `0x01020304`, the regression failed immediately: the returned bytes began with four zeros instead of that channel ID. A correctly framed 64-byte PING response needs two reports: the first carries 57 payload bytes and the continuation carries the remaining seven. The old code returned one report containing the raw payload, with no PING header.
+: The second snippet shows two excerpts from the fix in `Arbitrator.Process`; command dispatch, its closure, and routine Go error checks are omitted. `framedError` starts false. In the shown error branch, `ctaphidError` constructs a complete HID error report and the branch sets the flag. After dispatch, only a flagged response bypasses `formatResponse`, which adds the channel, command, length, and continuation headers. PING and CBOR never set the flag, so their payload contents cannot trigger that bypass. INIT still uses the helper within its own handler path, where a successful response has a fixed 17-byte payload and an error is a complete 64-byte report.
+: The CBOR echo seed covers the same mistake after prepending the CTAP success status byte: a 63-byte handler payload with `0xbf` at index 3 becomes a 64-byte response with `0xbf` at index 4. Both PING and CBOR inputs remain regression seeds in `FuzzProcessRoundTrip`. These explicit seeds failed before the fix; this finding did not require a long fuzz campaign or a panic. Checking the returned bytes caught incorrect behavior that a crash-only target would miss.
 
 ## Normal Go analysis reaches the firmware core
 

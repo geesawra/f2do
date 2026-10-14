@@ -158,6 +158,8 @@ The proposed port map and target architecture are documented in
 
 ## GoLab 2026 talk
 
+- [x] Show the payload/error-report mix-up and its fix after the fuzzing
+  slide, with concrete code and verified content fit.
 - [x] Update the fuzzing slide and backup harness to match the stronger
   CTAPHID targets and verify rendering.
 - [x] Revise the Present deck around the completed Linux and Armory token,
