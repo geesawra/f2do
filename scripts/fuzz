@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+duration=${1:-1h}
+budget=8
+export GOMAXPROCS=$budget
+
+packages=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...)
+target_packages=()
+target_names=()
+while IFS= read -r package; do
+	[[ -n "$package" ]] || continue
+	listing=$(go test "$package" -run '^$' -list '^Fuzz')
+	while IFS= read -r name; do
+		if [[ "$name" =~ ^Fuzz[[:alnum:]_]*$ ]]; then
+			target_packages+=("$package")
+			target_names+=("$name")
+		fi
+	done <<< "$listing"
+done <<< "$packages"
+
+count=${#target_names[@]}
+if ((count == 0)); then
+	echo 'No fuzz targets found.' >&2
+	exit 1
+fi
+if ((count > budget)); then
+	echo "Cannot run $count targets concurrently with an $budget-worker budget." >&2
+	exit 1
+fi
+
+pids=()
+cleanup() {
+	trap - EXIT INT TERM
+	if ((${#pids[@]} == 0)); then
+		return
+	fi
+	for pid in "${pids[@]}"; do
+		if ((pid > 0)); then
+			kill -TERM -- "-$pid" 2>/dev/null || true
+		fi
+	done
+	for pid in "${pids[@]}"; do
+		if ((pid > 0)); then
+			wait "$pid" 2>/dev/null || true
+		fi
+	done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Each background subshell gets a process group so cleanup also stops its
+# go test process, test binary, fuzz workers, and output formatter.
+set -m
+for ((i = 0; i < count; i++)); do
+	workers=$((budget / count + (i < budget % count)))
+	package=${target_packages[i]}
+	name=${target_names[i]}
+	echo "Starting $package/$name: $workers workers, duration $duration"
+	(
+		set +m
+		export GOMAXPROCS=$workers
+		go test "$package" -run '^$' -fuzz "^${name}$" \
+			-fuzztime "$duration" -parallel "$workers" -timeout 0 2>&1 |
+			awk -v prefix="$package/$name" '{print "[" prefix "] " $0; fflush()}'
+	) &
+	pids+=("$!")
+done
+
+remaining=$count
+while ((remaining > 0)); do
+	for ((i = 0; i < count; i++)); do
+		pid=${pids[i]}
+		if ((pid > 0)) && ! kill -0 "$pid" 2>/dev/null; then
+			if wait "$pid"; then
+				pids[i]=0
+				remaining=$((remaining - 1))
+			else
+				result=$?
+				pids[i]=0
+				exit "$result"
+			fi
+		fi
+	done
+	if ((remaining > 0)); then
+		sleep 0.2
+	fi
+done

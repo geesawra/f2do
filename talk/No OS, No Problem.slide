@@ -25,17 +25,6 @@ Treat protocol, parsing and validation like *standard* Go code & tests.
 
 : The key design choice is to keep protocol parsing and validation independent of the hardware. I can run that shared code on a laptop, where tests, fuzzing, static analysis, and USB emulation are convenient, then use board-specific adapters for storage and device I/O.
 
-## Familiar Go packages in the firmware
-
-- `crypto/ecdsa`, `crypto/rand`: keys and signatures
-- `fxamacker/cbor`: a serialization library
-- `go-cose`: credential public-key representation
-- `zap`: logging in both entry points
-
-**The same dependencies serve the Linux and Armory targets.**
-
-: The firmware uses familiar Go packages for ECDSA, randomness, CBOR, COSE key representation, and logging. These are dependencies, so “written in Go” describes the implementation language rather than a lack of libraries. On this target, `crypto/rand` gets entropy through the platform runtime hook; using `crypto/ecdsa` by itself does not imply hardware-accelerated signing.
-
 ## Go reaches the board through a small contract
 
 .html graphics/runtime-contract.svg
@@ -44,42 +33,36 @@ Treat protocol, parsing and validation like *standard* Go code & tests.
 
 ## The GOOS=tamago runtime contract
 
-The Go distribution adds the target; board support supplies its runtime hooks.
+**Startup**
 
-- **Startup**
-  - `CPUInit()`: prepares the CPU at entry.
-  - `Hwinit0()`: initializes hardware before runtime setup.
-  - `Hwinit1()`: continues hardware setup during early runtime startup.
+- `CPUInit()`: prepares the CPU at entry.
+- `Hwinit0()`: initializes hardware before Go can allocate.
+- `Hwinit1()`: continues hardware setup during runtime startup.
 
-: Walk through the startup hooks in order. `CPUInit` prepares the processor at entry. `Hwinit0` runs before the Go runtime is set up, so it must work before Go can allocate memory. `Hwinit1` continues hardware setup during early runtime initialization. Board support provides these hooks; the target compiler does not configure every device automatically.
+**Runtime services**
 
-## The GOOS=tamago runtime contract (cont.)
+- `Nanotime()`: supplies time for timers and deadlines.
+- `GetRandomData(b)`: supplies random bytes for `crypto/rand`.
+- `Printk(c)`: writes a character to the runtime console.
+- `Idle(until)`: optionally waits for the next timer or interrupt.
 
-The board also describes usable memory and connects Go to hardware services.
-
-- **Memory layout**
-  - `RamStart`: marks the start of RAM Go can use.
-  - `RamSize`: gives the size of that RAM region.
-  - `RamStackOffset`: locates the runtime stack relative to RAM's end.
-- **Runtime services**
-  - `Nanotime()`: supplies time for Go timers and deadlines.
-  - `GetRandomData(b)`: fills `b` with random bytes for `crypto/rand`.
-  - `Printk(c)`: writes a character to the runtime console.
-  - `Idle(until)`: optionally lets the board wait for the next timer or interrupt.
-
-
-**Early hardware setup must work before Go can allocate.**
-
-: The board describes the usable RAM region and supplies a few services the runtime expects. `Nanotime` provides the clock used by timers and deadlines; `GetRandomData` feeds `crypto/rand`; and `Printk` writes to the runtime console. When nothing is ready to run, the optional `Idle` hook can let the processor wait for a timer or interrupt.
+: The Go distribution adds the target; board support supplies its runtime hooks. Walk through the startup hooks in order. `CPUInit` prepares the processor at entry. `Hwinit0` runs before the Go runtime is set up, so it must work before Go can allocate memory. `Hwinit1` continues hardware setup during early runtime initialization. The target compiler does not configure every device automatically.
+: The board supplies a few services the runtime expects. `Nanotime` provides the clock used by timers and deadlines; `GetRandomData` feeds `crypto/rand`; and `Printk` writes to the runtime console. When nothing is ready to run, the optional `Idle` hook can let the processor wait for a timer or interrupt.
 : Reference: TamaGo v1.27.1 runtime/goos API: https://github.com/usbarmory/tamago-go/blob/tamago-go1.27.1/src/runtime/goos/README.md
 
 ## Giving memory to Go
 
 .html graphics/memory-map.svg
 
-**Go still manages the heap, goroutine stacks, and garbage collection.**
+`RamStart`: marks the start of RAM Go can use.
 
-: The platform tells Go which RAM it may use; the Go runtime still manages the heap, goroutine stacks, and garbage collection inside that region. `RamStackOffset` describes where the stack sits relative to the end of usable RAM. It is not a boundary for all runtime allocations.
+`RamSize`: gives the size of that RAM region.
+
+`RamStackOffset`: locates the runtime stack relative to RAM's end.
+
+The Go runtime manages the heap, goroutine stacks, and garbage collection.
+
+: The platform tells Go which RAM it may use: `RamStart` marks the beginning of that region, and `RamSize` gives its size. `RamStackOffset` describes where the runtime stack sits relative to the end of usable RAM; it is not a boundary for all runtime allocations. Inside that region, the Go runtime still manages the heap, goroutine stacks, and garbage collection.
 
 ## Goroutines still use the Go scheduler
 
@@ -93,9 +76,9 @@ The board also describes usable memory and connects Go to hardware services.
 
 .html graphics/time-path.svg
 
-**When no goroutine can run, the optional `Idle(until)` hook receives the next timer deadline; the board arms that timer and waits for an interrupt.**
+`Idle(until)` lets the CPU sleep while all goroutines are waiting, `until` tells the board when the next Go timer is due.
 
-: Go timers and deadlines depend on the board’s clock hook, `Nanotime`. When `time.Sleep` or another timer makes a goroutine wait, the scheduler tracks the deadline. If no goroutine is ready, `Idle(until)` can receive the next deadline so the board can arm a timer and wait for an interrupt.
+: Suppose one goroutine calls `time.Sleep` and the others are waiting for input. There is no Go work ready to run, so the CPU does not need to keep checking in a loop. The runtime knows when the next timer is due and can pass that time to the board’s optional `Idle` hook. The board can set a hardware timer and let the CPU sleep until an interrupt wakes it. `Nanotime` supplies the clock Go uses to track elapsed time and decide when timers are due.
 
 ## Booting Go bare-metal
 
@@ -176,14 +159,6 @@ CBOR encapsulates CTAP2 protocol requests and responses.
 
 : On Linux systems configured for USB gadget support, `dummy_hcd` can connect a local gadget and host path so I can send and receive HID reports without the Armory board. The entry point can then switch to TamaGo board I/O while keeping the protocol core the same. This emulation depends on Linux kernel and gadget configuration.
 
-## The same construction in both entry points
-
-.code snippets/entrypoints.go
-
-**The Safe changes. The authenticator and CTAPHID handler stay the same.**
-
-: Compare the two entry points. Both construct the same authenticator and CTAPHID arbitrator. The Linux version uses host HID I/O and an in-memory `Safe`; the Armory version uses its board storage backend and USB endpoint callbacks. The environment changes while the protocol handling stays shared.
-
 ## The same counter operation, different lifetimes
 
 .code snippets/counter_signature.go
@@ -194,34 +169,57 @@ CBOR encapsulates CTAP2 protocol requests and responses.
 
 : This example shows how the same counter operation fits two storage lifetimes. The in-memory backend keeps its value until the process exits. The Armory backend increments the per-credential counter, writes the updated record, and changes its in-memory state only after the write succeeds. A relying party can use a non-increasing `signCount` as a signal of a possible cloned authenticator; the counter does not prevent replay by itself. On this board, the persistent record is JSON protected by a CRC, not encrypted. Signing keys are derived transiently through the SoC DCP. If SNVS or a unique OTPMK is unavailable, the firmware warns that the DCP is using a nonunique development test key.
 
-## The wire layout becomes ordinary Go reads
+## Familiar Go packages in the firmware
+
+- `crypto/ecdsa`, `crypto/rand`: keys and signatures
+- `fxamacker/cbor`: a serialization library
+- `go-cose`: credential public-key representation
+- `zap`: logging in both entry points
+
+: With the board-specific pieces behind those boundaries, a practical benefit of using TamaGo is that this firmware can keep familiar Go packages. The Linux and Armory targets use the same libraries for ECDSA, randomness, CBOR, COSE key representation, and logging. “Written in Go” describes the implementation language rather than a lack of dependencies. On this target, `crypto/rand` gets entropy through the platform runtime hook; using `crypto/ecdsa` by itself does not imply hardware-accelerated signing. That familiarity extends to the parsing code and development tools too.
+
+## Parsing USB reports with io.Reader
 
 .html graphics/ctaphid-init-header.svg
 
 .code snippets/parse_init_fields.go
 
-**Each read consumes the next field of the report.**
+The reader keeps our position, each read consumes the next field.
 
-: The first four bytes are the channel ID. The parser then reads the command and payload length from the initialization report. Using sequential `io.ReadFull` calls makes the field order explicit and returns an error when input ends early. The parser still uses slices, but avoids hand-maintained offset arithmetic.
+: Start with `r`, an `io.Reader`, and wrap it in a `bufio.Reader`, as the real parser does. This example inlines the channel-ID and payload-length helpers to expose their reads. Each `io.ReadFull` consumes the next field from the buffered reader: four bytes for the channel ID, one for the command, two for the payload length, then the report’s 57-byte data area. `binary.BigEndian.Uint16` decodes the two length bytes after they have been read. The reader tracks our position, so there are no field offsets to maintain. Error handling and validation are omitted here for space; the real parser checks each read, validates the command, and rejects extra bytes. A short read returns an error rather than silently accepting an incomplete field.
 
-## An out-of-order report gets a protocol error
+## Testing a bad CTAPHID sequence number
+
+Change the first continuation’s sequence from `0` to `1`.
 
 .code snippets/sequence_failure.go
 
-**Expected sequence 0, received 1: `CTAPHID_ERROR / ErrInvalidSeq`.**
+**Assert the response: `CTAPHID_ERROR / ErrInvalidSeq`.**
 
-: The receiver expects continuation sequence 0, but this test sends sequence 1 first. That is an out-of-order CTAPHID report, so the code returns `CTAPHID_ERROR` with `ErrInvalidSeq`. This small deterministic case gives us a precise expected result before exploring more inputs.
+: This test runs the CTAPHID handler on the laptop, without the board. It checks how the handler responds when a message appears to skip a continuation report. The payload is filler; we are testing message framing, before CBOR decoding or credential handling.
+: `InitPacketSize` is 57 bytes. Adding one gives us a 58-byte payload, so `EncodeMessage` produces two 64-byte HID reports: an initial report carrying 57 payload bytes and a continuation carrying the last byte. Send `request[0]` first. The handler has only part of the message, so it waits for continuation sequence 0. The full test also checks that this first call produces no response.
+: Copy `request[1]`, then change byte 4 from 0 to 1. The first four bytes are the channel ID; in a continuation report, the fifth byte is its sequence number. We have deliberately made the first continuation claim to be the second one. Send that altered report to the same handler.
+: `assertHIDError` checks that the result is exactly one 64-byte report, for the same channel, containing the `CTAPHID_ERROR` command, a one-byte payload, and the `ErrInvalidSeq` error code. The expected error is a protocol response encoded in bytes. Routine Go error checks are omitted from the slide; the full test checks them too. This covers one deliberate mistake; next, fuzzing explores many other inputs.
 
-## Fuzzing exercises the same framing code
+## Fuzzing firmware inputs with go test
 
-    go test ./ctaphid -run '^TestProcessSequenceFailureIsFramed$'
-    go test ./ctaphid -run '^$' -fuzz '^FuzzProcess$' -fuzztime 10s
+    just fuzz 12h
 
-- Seed a complete 64-byte CTAPHID report
-- Mutate channel IDs and report bodies
-- Feed initialization and continuation reports to `Arbitrator.Process`
+Runs `go test -fuzz` for all targets concurrently, with **eight workers total**.
 
-: `FuzzProcess` starts from a complete CTAPHID report, mutates its channel ID and body, and feeds the result to `Arbitrator.Process`. The deterministic test covers one known invalid sequence; fuzzing explores many other inputs and can expose failures such as panics. These tools provide useful coverage, but they do not prove the implementation is bug-free.
+- Feed malformed reports and multi-report conversations
+- Check response sizes, channels, lengths, and sequence numbers
+- Round-trip PING/CBOR messages and compare payloads
+
+**The round-trip seeds caught payload bytes being mistaken for a HID error report.**
+
+: The previous test changes one sequence byte and checks one expected error. Here, two fuzz targets explore more inputs against the same CTAPHID core used by the firmware. `FuzzProcess` takes arbitrary bytes, tries them as a standalone report and as a stream of 64-byte reports with a possibly short final report. It keeps one handler for the stream, so earlier reports can affect later ones. The corpus includes valid messages at packet-size boundaries, maximum-length messages, truncated and oversized reports, invalid sequence numbers, INIT resynchronization, and interleaved channels. Apart from a bound on total input size, malformed lengths are not filtered out.
+: Whenever the handler returns a response, an independent test decoder checks its report sizes, channel IDs, declared payload length, continuation sequence, and one-byte HID error payload. The decoder does not reuse the production parser. An incomplete request may correctly return no response. Inputs shorter than a channel ID return a Go error. A no-op logger keeps logging from dominating the fuzz run.
+: `FuzzProcessRoundTrip` varies the channel, command choice, and payload while constructing valid PING and CBOR messages. PING must echo the payload exactly. For CBOR, a test echo handler must receive the exact reassembled request once, after the last report, and return the same payload with the success status byte prepended. CBOR echo inputs leave room for that extra byte. This checks correctness as well as crashes; the handler is a test substitute, so this does not exercise CTAP command semantics, cryptography, or USB hardware.
+: The new round-trip seeds exposed a real bug before the fix: a 64-byte payload containing `0xbf` at byte 4 could be mistaken for an already-framed HID error. PING payloads, and CBOR replies after adding their status byte, could bypass normal framing and produce the wrong channel/header. The fix tracks which command handlers actually constructed a framed error, rather than classifying arbitrary PING or CBOR payload bytes as reports. Both failing payloads remain regression seeds. This finding came from the new seeds, not a long fuzz campaign.
+: Adding an explicit no-CANCEL-response check exposed another bug: the handler returned no payload for CANCEL, but the outer function still wrapped it in an empty CANCEL response. The fix returns before response framing. A regression test checks both the absence of a CANCEL reply and that a subsequent PING on the same channel still works. These examples show why useful assertions matter alongside varied inputs.
+: `just fuzz 12h` discovers fuzz targets across the module and runs them concurrently for up to 12 hours each. The runner shares a total budget of eight workers: with these two targets, each gets `GOMAXPROCS=4` and `-parallel=4`. It stops the other processes if a target fails or the run is interrupted, and prefixes progress output with the target name. Go saves failing inputs under the target package’s `testdata/fuzz/<target>` directory; keep those files to reproduce and share a finding. Passing runs provide useful coverage, not proof of correctness.
+: Reference: CTAP USB framing, sequencing, PING, and ERROR requirements: https://fidoalliance.org/specs/fido-v2.2-rd-20230321/fido-client-to-authenticator-protocol-v2.2-rd-20230321.html#usb-message-and-packet-structure
 
 ## Normal Go analysis reaches the firmware core
 
@@ -296,4 +294,4 @@ Keep protocol logic in Go packages. Test those packages on the host. Connect the
 
 .code snippets/fuzz_process.go
 
-: This abridges ctaphid/ctaphid_internal_test.go. The real seed is a complete report. The harness mutates a channel ID and 60-byte bodies, then exercises initial and continuation reports. The main talk shows how to run it and the deterministic rejection test alongside it.
+: This abridges `ctaphid/fuzz_test.go`; corpus setup and standalone empty/oversized report checks are omitted. Each fuzz iteration gets a fresh arbitrator with a test echo handler and a no-op logger. All reports in that input use the same arbitrator. `checkFuzzProcess` calls `Process`, handles inputs too short to contain a channel ID, and independently validates any response framing. The last chunk can be short, so malformed report lengths reach the parser. The separate round-trip target checks exact payload preservation and handler invocation timing.

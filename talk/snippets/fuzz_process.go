@@ -1,21 +1,14 @@
 func FuzzProcess(f *testing.F) {
-	// f.Add(...) seeds a complete 64-byte CTAPHID report.
-	f.Fuzz(func(t *testing.T, cid, raw []byte) {
-		if len(cid) != 4 || len(raw) == 0 || len(raw)%60 != 0 {
-			return
+	// Corpus setup and standalone report checks omitted.
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if len(raw) > 256*MaxPacketSize {
+			t.Skip()
 		}
-		a, err := NewArbitrator(func([]byte) ([]byte, error) {
-			return []byte{1}, nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		chunks := slices.Collect(slices.Chunk(raw, 60))
-		if _, err := a.Process(append(cid, chunks[0]...)); err != nil {
-			return
-		}
-		for _, c := range chunks[1:] {
-			_, _ = a.Process(append(cid, c...))
+		a := newFuzzArbitrator(t) // Echo handler, no-op logger.
+		for len(raw) > 0 {
+			n := min(len(raw), MaxPacketSize)
+			checkFuzzProcess(t, a, raw[:n])
+			raw = raw[n:]
 		}
 	})
 }

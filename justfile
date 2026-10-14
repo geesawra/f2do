@@ -10,6 +10,10 @@ test:
     nix develop .#default --command go test ./... -skip '^TestWeblog$'
     nix develop .#default --command go test -tags armorytest ./cmd/f2do_armory
 
+# Run all fuzz targets concurrently, sharing eight workers in total.
+fuzz duration="1h":
+    nix develop --command bash scripts/fuzz '{{duration}}'
+
 dummy-hcd action="status":
     if [[ "{{action}}" == "up" ]]; then sudo ./setup_dummy_hcd.sh up ./fido2_descriptor; else sudo ./setup_dummy_hcd.sh "{{action}}"; fi
 

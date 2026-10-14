@@ -140,6 +140,12 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 
 	defer a.transactions.Delete(cid)
 
+	if t.Command == CommandCancel {
+		// CANCEL has no reply of its own, including when there is no active request.
+		return nil, nil
+	}
+
+	var framedError bool
 	fullResp, err := func() ([]byte, error) {
 		var (
 			resp []byte
@@ -149,14 +155,9 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 		switch t.Command {
 		case CommandInit:
 			resp, err = handleInit(t, &a.transactions, rand.Read)
-			if isFramedError(resp) {
-				return resp, err
-			}
+			framedError = isFramedError(resp)
 		case CommandPing:
 			resp = t.Data()
-		case CommandCancel:
-			// CTAPHID_CANCEL has no response.
-			return nil, nil
 		case CommandCBOR:
 			resp, err = a.handler(t.Data())
 			if err != nil {
@@ -180,11 +181,14 @@ func (a *Arbitrator) Process(data []byte) (resp [][]byte, err error) {
 			resp = append([]byte{ErrSuccess}, resp...)
 		default:
 			resp = ctaphidError(t, ErrInvalidCmd)
+			framedError = true
 		}
 
 		return resp, err
 	}()
-	if isFramedError(fullResp) {
+	// PING and CBOR payload bytes can resemble a HID error report.
+	// Only handlers that construct framed errors may bypass response framing.
+	if framedError {
 		return [][]byte{fullResp}, nil
 	}
 	if err != nil {

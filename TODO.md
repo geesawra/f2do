@@ -84,6 +84,10 @@ when the implementation and relevant tests exist.
 ### 8. Verify the vertical slice
 
 - [x] Add protocol-vector, negative, fuzz, and signature-verification tests.
+- [x] Strengthen CTAPHID fuzzing with malformed report streams, independent
+  response checks, and PING/CBOR round trips; fix findings and run the targets.
+- [x] Add `just fuzz` to discover and run fuzz targets concurrently within
+  an eight-worker budget; verify failure and interrupt cleanup.
 - [x] Demonstrate registration and login through Linux `dummy_hcd` with a
   real browser and relying party.
 
@@ -154,6 +158,8 @@ The proposed port map and target architecture are documented in
 
 ## GoLab 2026 talk
 
+- [x] Update the fuzzing slide and backup harness to match the stronger
+  CTAPHID targets and verify rendering.
 - [x] Revise the Present deck around the completed Linux and Armory token,
   concrete library and host-test evidence, a hardware-photo placeholder,
   and a conclusion after the demo; check rendering and content fit.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -227,6 +226,37 @@ func TestProcessShortInputDoesNotPanic(t *testing.T) {
 	_, _ = a.Process([]byte{1, 2, 3})
 }
 
+func TestProcessCancelDoesNotRespond(t *testing.T) {
+	cid := [4]byte{1, 2, 3, 4}
+	a, err := NewArbitrator(func([]byte) ([]byte, error) {
+		t.Fatal("CANCEL or PING reached the CBOR handler")
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports, err := EncodeMessage(cid, CommandCancel, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := a.Process(reports[0])
+	if err != nil || len(response) != 0 {
+		t.Fatalf("CANCEL response=%x error=%v, want no response", response, err)
+	}
+	reports, err = EncodeMessage(cid, CommandPing, []byte{0x42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err = a.Process(reports[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, payload := checkFuzzMessage(t, cid, response)
+	if command != CommandPing || !bytes.Equal(payload, []byte{0x42}) {
+		t.Fatalf("PING after CANCEL: command=%s payload=%x", command, payload)
+	}
+}
+
 func TestEncodeMessageZeroLength(t *testing.T) {
 	cid := [4]byte{1, 2, 3, 4}
 	packets, err := EncodeMessage(cid, CommandPing, nil)
@@ -246,58 +276,4 @@ func assertHIDError(t *testing.T, response [][]byte, cid [4]byte, code byte) {
 	if !bytes.Equal(response[0][:4], cid[:]) || response[0][4] != byte(CommandError) || binary.BigEndian.Uint16(response[0][5:7]) != 1 || response[0][7] != code {
 		t.Fatalf("HID error packet = %x", response[0])
 	}
-}
-
-func FuzzProcess(f *testing.F) {
-	f.Add([]byte{0x1, 0x2, 0x3, 0x4}, []byte{
-		0xbf,
-		0x0, 0x1,
-		0x1, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0,
-		0x0, 0x0, 0x0, 0x0, 0x0,
-	})
-
-	f.Fuzz(func(t *testing.T, cid []byte, raw []byte) {
-		if len(cid) != 4 {
-			return
-		}
-
-		if len(raw)%60 != 0 {
-			return
-		}
-
-		if len(raw) == 0 {
-			return
-		}
-
-		a, err := NewArbitrator(func(data []byte) (resp []byte, err error) {
-			return []byte{1}, nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		chunks := slices.Collect(slices.Chunk(raw, 60))
-
-		_, err = a.Process(append(cid, chunks[0]...))
-		if err != nil {
-			// ignore the target if we can't parse data as initial
-			return
-		}
-
-		for _, c := range chunks[1:] {
-			_, _ = a.Process(append(cid, c...))
-		}
-	})
 }
