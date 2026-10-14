@@ -1,6 +1,12 @@
-payload := make([]byte, 64)
-payload[4] = 0xbf // CommandError
-fullResp := payload // PING echoes the payload.
-if len(fullResp) == 64 && fullResp[4] == 0xbf {
-	return [][]byte{fullResp}, nil // Skips normal HID framing.
+// Simplified dispatch; INIT/CBOR and Go error checks omitted.
+var fullResp []byte
+switch t.Command {
+case CommandPing:
+	fullResp = t.Data() // Payload only.
+default:
+	fullResp = ctaphidError(t, ErrInvalidCmd) // Header included.
 }
+if len(fullResp) == MaxPacketSize && fullResp[4] == byte(CommandError) {
+	return [][]byte{fullResp}, nil
+}
+return formatResponse(t, fullResp)

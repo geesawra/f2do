@@ -158,6 +158,20 @@ The proposed port map and target architecture are documented in
 
 ## GoLab 2026 talk
 
+- [x] Match the visible QR sizes and add more space above further reading
+  on the final slide; verify rendering and repository QR decoding.
+- [x] Format the final slide's further reading URLs as a bulleted list.
+- [x] Reduce the final slide's QR image sizes and print complete repository,
+  Bluesky, and reading URLs; verify fit and repository QR decoding.
+- [x] Remove the backup slides and rewrite the ending around concrete
+  lessons from f2do, with closing notes and verified content fit.
+- [x] Add a repository QR code and the full plaintext URL to the final
+  slide, and check that the QR code decodes to that URL.
+- [x] Add the provided Bluesky QR image to the final slide without
+  modifying it, alongside the repository QR code.
+- [x] Make the fuzzing bug/fix example show matching dispatch and framing
+  paths, with the PING seed and enough context to understand the flag;
+  verify both slides fit.
 - [x] Show the payload/error-report mix-up and its fix after the fuzzing
   slide, with concrete code and verified content fit.
 - [x] Update the fuzzing slide and backup harness to match the stronger

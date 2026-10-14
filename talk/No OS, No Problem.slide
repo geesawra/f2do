@@ -201,11 +201,13 @@ Change the first continuation’s sequence from `0` to `1`.
 : Copy `request[1]`, then change byte 4 from 0 to 1. The first four bytes are the channel ID; in a continuation report, the fifth byte is its sequence number. We have deliberately made the first continuation claim to be the second one. Send that altered report to the same handler.
 : `assertHIDError` checks that the result is exactly one 64-byte report, for the same channel, containing the `CTAPHID_ERROR` command, a one-byte payload, and the `ErrInvalidSeq` error code. The expected error is a protocol response encoded in bytes. Routine Go error checks are omitted from the slide; the full test checks them too. This covers one deliberate mistake; next, fuzzing explores many other inputs.
 
-## Fuzzing firmware inputs with go test
+## Fuzzing firmware inputs
 
-    just fuzz 12h
+```
+just fuzz 12h
+```
 
-Runs `go test -fuzz` for all targets concurrently, with **eight workers total**.
+Runs `go test -fuzz` for all targets concurrently.
 
 - Feed malformed reports and multi-report conversations
 - Check response sizes, channels, lengths, and sequence numbers
@@ -218,30 +220,43 @@ Runs `go test -fuzz` for all targets concurrently, with **eight workers total**.
 : `just fuzz 12h` discovers fuzz targets across the module and runs them concurrently for up to 12 hours each. The runner shares a total budget of eight workers: with these two targets, each gets `GOMAXPROCS=4` and `-parallel=4`. It stops the other processes if a target fails or the run is interrupted, and prefixes progress output with the target name. Go saves failing inputs under the target package’s `testdata/fuzz/<target>` directory; keep those files to reproduce and share a finding. Passing runs provide useful coverage, not proof of correctness.
 : Reference: CTAP USB framing, sequencing, PING, and ERROR requirements: https://fidoalliance.org/specs/fido-v2.2-rd-20230321/fido-client-to-authenticator-protocol-v2.2-rd-20230321.html#usb-message-and-packet-structure
 
-## A PING payload mistaken for a HID error
+## Example: CTAPHID_PING payload mistaken for an error
 
-**The seed and the old check, inlined**
+`CTAPHID_PING` must echo this payload:
+
+.code snippets/fuzz_error_seed.go
+
+**Bug**: guess whether the response already has a HID header.
 
 .code snippets/fuzz_error_before.go
 
-**The fix: mark HID errors when constructing them**
+The payload passes this check and is sent **without a PING header**.
+
+: Here is a concrete failure from the new round-trip seeds. PING must echo arbitrary payload bytes. This seed is 64 zero bytes with byte 4 changed to `0xbf`, the CTAPHID_ERROR command byte. We send those bytes as a correctly framed PING request. Once that request is reassembled, `t.Data()` returns exactly this payload.
+: The dispatch snippet simplifies `Arbitrator.Process` by inlining its dispatch closure and using `fullResp` for the response throughout; INIT, CBOR, and routine Go error checks are omitted. The same simplification is used on the next slide. Read the two branches: PING returns only payload bytes, while `ctaphidError` returns a complete 64-byte HID report, including its header. Both were stored in a byte slice, so the code then tried to infer which kind it had from the bytes. The shown condition is the old `isFramedError` helper inlined: a 64-byte length and `0xbf` at index 4.
+: That check interpreted the fifth payload byte as a command byte and returned the payload directly as a complete HID report. With channel `0x01020304`, the regression failed immediately: the returned bytes began with four zeros instead of that channel ID. A correctly framed 64-byte PING response needs two reports: the first carries 57 payload bytes and the continuation carries the remaining seven. The old code returned one report containing the raw payload, with no PING header.
+
+## The fix: record when a HID error report is built
 
 .code snippets/fuzz_error_after.go
 
-Expected: **two PING reports**. Before the fix: **one raw payload**.
+PING leaves `framedError` false and goes through `formatResponse`.
 
-: Here is a concrete failure from the new round-trip seeds. PING must echo arbitrary payload bytes. This seed is 64 zero bytes with byte 4 changed to `0xbf`, the CTAPHID_ERROR command byte. The old code ran `isFramedError` against every command handler's response. Its entire check was a 64-byte length and `0xbf` at index 4; the first snippet inlines the PING echo and that helper so the mistake is visible. `fullResp` is the echoed PING payload at this point, without a HID header.
-: That check interpreted the fifth payload byte as a command byte and returned the payload directly as a complete HID report. With channel `0x01020304`, the regression failed immediately: the returned bytes began with four zeros instead of that channel ID. A correctly framed 64-byte PING response needs two reports: the first carries 57 payload bytes and the continuation carries the remaining seven. The old code returned one report containing the raw payload, with no PING header.
-: The second snippet shows two excerpts from the fix in `Arbitrator.Process`; command dispatch, its closure, and routine Go error checks are omitted. `framedError` starts false. In the shown error branch, `ctaphidError` constructs a complete HID error report and the branch sets the flag. After dispatch, only a flagged response bypasses `formatResponse`, which adds the channel, command, length, and continuation headers. PING and CBOR never set the flag, so their payload contents cannot trigger that bypass. INIT still uses the helper within its own handler path, where a successful response has a fixed 17-byte payload and an error is a complete 64-byte report.
+**The same payload now produces two correctly framed PING reports.**
+
+: Compare this with the previous slide: the response-producing branches are the same. The added boolean starts false. The PING branch leaves it false because `t.Data()` contains only payload bytes. The error branch sets it true immediately after `ctaphidError` constructs a complete report. That branch is the only place shown that sets it true; it is not an unconditional assignment for every command.
+: After dispatch, only a response explicitly marked as a complete HID error bypasses `formatResponse`. Walk the PING seed through the code: take the PING branch, keep the flag false, skip the early return, then call `formatResponse`. That function adds the real channel, PING command, payload length, and continuation headers. The payload's fifth byte remains data, regardless of its value. The round-trip regression now receives two PING reports and reconstructs all 64 original payload bytes, unchanged.
+: These are simplified before/after excerpts of the production fix, with the dispatch closure inlined and INIT, CBOR, and routine Go error checks omitted. In the full code, CBOR also leaves the flag false. INIT still uses `isFramedError` within its own handler path, where a successful response has a fixed 17-byte payload and an error is a complete 64-byte report.
 : The CBOR echo seed covers the same mistake after prepending the CTAP success status byte: a 63-byte handler payload with `0xbf` at index 3 becomes a 64-byte response with `0xbf` at index 4. Both PING and CBOR inputs remain regression seeds in `FuzzProcessRoundTrip`. These explicit seeds failed before the fix; this finding did not require a long fuzz campaign or a panic. Checking the returned bytes caught incorrect behavior that a crash-only target would miss.
 
 ## Normal Go analysis reaches the firmware core
 
-**`just lint` invokes `golangci-lint`, which runs the configured checks:**
+`just lint` invokes `golangci-lint`:
 
 - `errcheck`: unchecked errors
 - `govet`, `staticcheck`: suspicious Go constructs
 - `gosec`: security patterns
+- `nix`: make everything reproducible
 
 .html graphics/nix-dev-shell.svg
 
@@ -257,55 +272,20 @@ May the demo Gods have mercy on my soul.
 
 : Demonstrate registration followed by sign-in with the credential just created. Point out that the USB Armory is running the same protocol core shown in the earlier Linux examples. User presence is implicit in this demo; it does not wait for a physical touch.
 
-## Go stays ordinary when the hardware has a boundary
+## What I’d do again
 
-**Removing the OS makes its responsibilities explicit.**
+- **Keep the protocol in ordinary Go packages.** USB and storage belong behind interfaces.
+- **Work on the laptop first.** Run unit tests, fuzzing, and static analysis on the firmware core.
+- **Plan for the board work.** Boot, timers, entropy, and persistent storage need real implementations.
 
-Keep protocol logic in Go packages. Test those packages on the host. Connect the hardware at the edges.
+**A bug found on the laptop becomes a fix in the firmware.**
 
-[f2do source and examples](https://github.com/geesawra/f2do)
+: There are three things I would carry into another firmware project. First, keep the protocol in its own Go packages and put USB and storage behind small interfaces. We saw why with the signature counter: the protocol asks for the same operation, while one backend updates memory and the other writes persistent storage.
+: Second, do the protocol work on the laptop. The parser uses io.Reader, the crypto and serialization come from familiar packages, and the unit tests and fuzz targets exercise the same core that runs on the Armory. The PING seed made that benefit concrete: a test on the laptop caught incorrect response bytes in the firmware's protocol path. Fixing that package fixes the path used by both targets.
+: Third, leave time for the board. TamaGo still needs working startup, clocks, entropy, USB, and storage support. The demo depends on those implementations as well as the shared protocol code. Keeping that work separate gave me a useful development loop: reproduce and fix protocol behavior on the laptop, then build and exercise it on the device. That is the part of this project I would happily do again.
 
-: The main idea is that removing the operating system makes the hardware responsibilities visible: startup, memory, time, randomness, I/O, and storage need explicit owners. With those boundaries in place, the protocol core can remain ordinary Go, be exercised on a host, and run on the board. Thank the audience and invite questions.
+## Thanks! Questions?
 
-## Sources & further reading
+.html graphics/closing-resources.html
 
-- [TamaGo internals](https://github.com/usbarmory/tamago/wiki/Internals)
-- [TinyGo: What is TinyGo?](https://tinygo.org/docs/concepts/faq/what-is-tinygo/)
-- [W3C WebAuthn Level 2](https://www.w3.org/TR/webauthn-2/)
-- [FIDO CTAP 2.2](https://fidoalliance.org/specs/fido-v2.2-ps-20250714/fido-client-to-authenticator-protocol-v2.2-ps-20250714.html)
-
-## Backup: the complete Safe composition
-
-.code snippets/safe_boundary.go
-
-: Supporting reference for questions. Safe combines PINStore, CredentialStore, and Resetter; reset clears all authenticator state. The main talk shows only the methods needed for the counter example.
-
-## Backup: PIN state and token policy
-
-.code snippets/pin_store.go
-
-: These signatures come from safe/safe.go with shortened GoDoc. Token behavior also covers atomic replacement and user-presence consumption. The backend owns this policy in both environments.
-
-## Backup: the credential operations
-
-.code snippets/credential_store.go
-
-: These signatures come from safe/safe.go with shortened GoDoc. The private key stays behind Sign; CreateCredential and lookup return credential metadata.
-
-## Backup: decoding a report from a slice
-
-.code snippets/parse_init_slice.go
-
-: This complete illustrative function checks the 64-byte size before slicing. Both slice offsets and sequential reader operations are valid approaches; the main talk uses the real parser's field reads.
-
-## Backup: decoding a report from a reader
-
-.code snippets/parse_init_reader.go
-
-: This illustrative alternative uses binary.Read for Command and PayloadLength. The real parseInitPacket uses io.ReadFull helpers, checks command bit 7, and rejects extra bytes. Keeping the header diagram on the main slide gives this full function room to fit here.
-
-## Backup: the CTAPHID fuzz harness
-
-.code snippets/fuzz_process.go
-
-: This abridges `ctaphid/fuzz_test.go`; corpus setup and standalone empty/oversized report checks are omitted. Each fuzz iteration gets a fresh arbitrator with a test echo handler and a no-op logger. All reports in that input use the same arbitrator. `checkFuzzProcess` calls `Process`, handles inputs too short to contain a channel ID, and independently validates any response framing. The last chunk can be short, so malformed report lengths reach the parser. The separate round-trip target checks exact payload preservation and handler invocation timing.
+: The repository QR code and the printed URL both link to https://github.com/geesawra/f2do, which contains the firmware, the two entry points, and the tests shown here. The Bluesky QR code links to my profile. If you want to try the same approach, start with a parser or state machine that takes bytes and produces bytes; write its tests, then connect a supported board through the I/O and storage interfaces. Thank you for listening. Questions?
