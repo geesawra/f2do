@@ -10,14 +10,14 @@
       var notesEnabled = {{.NotesEnabled}};
     </script>
     <script src='/static/prism.js' data-manual></script>
-    <script src='/static/slides.js'></script>
+    <script src='/static/slides.js?v=viewport-fit-2'></script>
     <link href="/static/prism-github-dark.css" rel="stylesheet">
     {{if .NotesEnabled}}
     <script>
       var sections = {{.Sections}};
       var titleNotes = {{.TitleNotes}}
     </script>
-    <script src='/static/notes.js'></script>
+    <script src='/static/notes.js?v=presenter-timer-3'></script>
     {{end}}
 
     <script>

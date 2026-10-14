@@ -1,32 +1,70 @@
-p {
-  margin: 10px;
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  grid-template-rows: minmax(0, 2fr) auto minmax(0, 1fr);
 }
 
 #presenter-slides {
   display: block;
-  margin-top: -10px;
-  margin-left: -17px;
-  position: fixed;
+  grid-row: 1;
+  min-height: 0;
   border: 0;
-  width: 146%;
-  height: 750px;
-
-  transform: scale(0.7, 0.7);
-  transform-origin: top left;
-  -moz-transform: scale(0.7);
-  -moz-transform-origin: top left;
-  -o-transform: scale(0.7);
-  -o-transform-origin: top left;
-  -webkit-transform: scale(0.7);
-  -webkit-transform-origin: top left;
+  width: 100%;
+  height: 100%;
 }
 
 #presenter-notes {
-  margin-top: -180px;
+  grid-row: 3;
+  min-height: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 16px;
   font-family: "Atkinson Hyperlegible Next", Arial, sans-serif;
-  height: 30%;
-  width: 100%;
-  overflow: scroll;
-  position: fixed;
-  top: 706px;
+  overflow-y: auto;
+  background: #fff;
+}
+
+#presenter-timer {
+  grid-row: 2;
+  box-sizing: border-box;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 16px;
+  border-top: 1px solid #d0d0d0;
+  border-bottom: 1px solid #d0d0d0;
+  background: #f5f5f5;
+  color: #222;
+  font-family: "Atkinson Hyperlegible Next", Arial, sans-serif;
+}
+
+#presenter-timer-display {
+  min-width: 4em;
+  font-family: "Atkinson Hyperlegible Mono", monospace;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#presenter-timer button {
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+#presenter-timer-reset {
+  margin-left: auto;
+}
+
+#presenter-notes p {
+  margin: 0 0 10px;
+}
+
+#presenter-notes p:last-child {
+  margin-bottom: 0;
 }

@@ -409,10 +409,28 @@ pre {
   color: black;
 }
 
+.slides pre[class*="language-"],
+.slides pre[class*="language-"] > code[class*="language-"] {
+  line-height: 1.45;
+}
+
+.slides pre[class*="language-"] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.slides pre[class*="language-"]::-webkit-scrollbar {
+  display: none;
+}
+
 pre.numbers span:before {
   content: attr(num);
   margin-right: 1em;
   display: inline-block;
+}
+
+.presenter-preview #help {
+  visibility: hidden;
 }
 
 /* legacy - taken over by prism.js

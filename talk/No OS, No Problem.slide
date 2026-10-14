@@ -1,13 +1,7 @@
 # No OS, No Problem
 Writing firmware in pure Go
 
-## A home-built FIDO2 authenticator
-
-.image graphics/hardware-placeholder.png _ 780
-
-**f2do: a bare-metal security key written in Go.**
-
-: Introduce the USB Armory Mk II and f2do: an experimental FIDO2 authenticator written in Go for a small USB-connected board. Here, “bare metal” means the authenticator runs without a general-purpose operating system between it and the hardware. Frame this as a learning and engineering project, not a production security key.
+: This talk looks at what changes when Go runs without an operating system. I’ll use f2do, an experimental FIDO2 authenticator, to show which parts can stay ordinary Go and which services the board must provide.
 
 ## Two routes to Go firmware
 
@@ -109,14 +103,22 @@ The board also describes usable memory and connects Go to hardware services.
 
 : Contrast a general-purpose OS boot with the path this Go program needs: reset vector, CPU initialization, early hardware setup, runtime setup, later hardware setup, and finally `main`. The exact bootloader sequence depends on the board, so keep the explanation focused on these handoff points.
 
-## WebAuthn and CTAP meet at the device
+## FIDO2 on the USB Armory Mk II
+
+.image graphics/hardware-placeholder.png _ 780
+
+**f2do: a bare-metal security key written in Go.**
+
+: We have seen what it takes to run Go on this board. Now, here is the application: f2do is an experimental FIDO2 authenticator. It connects to a browser over USB and handles requests to register or use a credential. Next, follow one of those requests through WebAuthn and CTAP2.
+
+## WebAuthn and CTAP2 meet at the device
 
 - **WebAuthn:** the website asks the browser to register or use a credential.
-- **CTAP:** *Client to Authenticator Protocol*, between the platform and the key.
+- **CTAP2:** the client-to-authenticator protocol the platform uses to communicate with the key.
 
 .html graphics/fido-roles.svg
 
-: WebAuthn is the browser-facing API that a website uses to request registration or sign-in. CTAP, the Client to Authenticator Protocol, carries those requests between the platform and the security key. The browser mediates between the website and the USB authenticator.
+: WebAuthn is the browser API the website calls for registration or sign-in. The browser/platform client handles the authenticator request using CTAP2. For this USB device, CTAP2 commands travel over CTAPHID in USB HID reports. The website does not send those USB reports itself.
 
 ## Registration and sign-in use a key pair
 

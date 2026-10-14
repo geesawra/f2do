@@ -1,0 +1,250 @@
+asd.m4a
+Duration: 49:28
+
+Unassigned:
+[0:02] Hello
+
+Speaker 1:
+[0:03] everyone, welcome to my um talk no worse no problem um writing firmware in pure go. During this talk, we are gonna explore what it means writing firmware in Go. And before diving into the meat and potatoes of the process uh wanted to show you um where we are going to work on.
+
+[0:29] Um this is uh USB Albary and Mark II single port computer. Um we don't care too much about the specs, uh it's a low-powered single board computer with a very neat front factor because you can plug this in into your computer as if it was um USB key, uh, which is very cool and allows us uh to build some very uh interesting um user interactions. And the goal of this all is to show you um what
+
+[0:59] I went through uh why building firmware in uh Go how to do that and a little bit of details um of what's happening under the hood for this to happen and the project that i chose to um explain this is is A self hosted uh self written YuP key, um which again is written in PureGo with no dependencies on anything but the compiler. So um there are two avenues that one can choose to do this. There
+
+[1:36] are two larger projects that projects that lets you write um Go firmware. But they take two different approaches. One is Tyniko, which everyone in the room uh I'm sure know about, which is a re-implementation of the Go specification.
+
+[1:58] So it's a new compiler which uh has an LLVM backend um with a new runtime and um its own scheduler, its own thing. It's basically its own thing. It's a clean room implementation of the Go compiler.
+
+[2:16] It's a great fit for um my opinion for very small MCUs uh that don't require that much um RAM sort of it's a very good fit for MCUs um where you know you have low memory and low flash memory um um space availability and in general this is a great fit if your project doesn't uh has sorry has um performance constraints for example um your mcu has two megabytes worth of flash memory uh and half a
+
+[2:59] kil uh half a megabyte of RAM, you can just compile your Go program and run it because it just wouldn't fit. And then the other way, which is the way that I went through, is using a thing called Tamago, which is a the official Go compiler with just enough patches inside of it to produce freestanding binaries which means there are those are binaries that um can be executed directly on the processor. They don't require the operating
+
+[3:33] system because in a way they implemented gestures of the of the operating system um to make it work. It keeps the same runtime and the same everything with the Go compiler, which is very nice. But it's a tighter fit on some devices.
+
+[3:53] In fact for example the USB Armory Mark II has um half a gigabyte of memory, uh four gigabytes of uh flash memory and a full-blown ARM v7 CPU. So it's a completely different it's a completely different class of tool. So why would you even want to do this?
+
+[4:19] why would you write firmware um in Go, right? So in it depends mostly on what are your goals. If you're writing, for example, security applications, you want to uh reduce the um your threat model as much as possible.
+
+[4:38] You want to reduce your attack surface as much as possible because less code you have, the better it is, uh, because it's less thing that you need to review in order for your application to be secure. So a Go application on Linux, for example, has you know your application code, the go runtime and the standard library, and then you have the kernel, the operating system services, the drivers, and then only then you reach the hardware. So
+
+[5:06] thinking for example about what happened a few years back with the XZ supply chain attack. If your security-minded application would have been caught in the middle of that, would have been a catastrophic event, and I'm sure some of someone got caught in the middle of it. So on the other hand, you have GoFumor without Linux, um where you have your application, your GoRandom in your standard library, so you can for example retain as much uh compatibility
+
+[5:46] with the code that you already have. have as possible and then you have your your board and so c support uh libraries which are just enough code to for example start the process on the hardware, you know, allocate memory, uh talk with the I don't know, micro SD controller. So it's just enough so that your program can run on your destination hardware and it can do its job.
+
+[6:18] And fewer components means better security, means uh it's easier to audit, it's also easier to write uh. In certain applications. In the application that I will be talking about, I would say it was incredibly easy to write.
+
+[6:36] And in general, it's great if you are writing very specific kind of applications, the cool thing about Tamago and this approach in general is that most of if not all of your business logic would be the same if your code runs on a laptop or if your bo if your code runs on your um development board or target hardware because you have the power in a way of a modern programming language that lets you um abstract
+
+[7:15] away uh the differences and you can then focus just on the business logic and making sure that your thing works. So, for example, on your laptop you can do all your unit testing and static analysis and fuzzing, and you can have a very quick iteration look because you can, for example, implement a new bit of the protocol, test it, fudge it, and then put it through its paces in uh uh whatever testing harness that, for example,
+
+[7:49] the standard compliant development process requires. On the other hand, when you're done with your business logic and you're confident that it can reasonably work, you can then work on the glue code uh that lets you, for example, uh interact with a USB host in this case. Implement all the bits and pieces required to handle uh secure storage and only then start the flashing and debugging loop that uh your bot requires uh that embedded embedded work um
+
+[8:27] development requires which is um useful because also this lets you um do this work concurrently you can, for example, you can work on the business logic, and your hardware friend can work on the hardware interfaces. Um it's uh It's like for us standard software engineers, because I'm not an artwork engineer at all, this sounds like um you know common sense, but in the artwork world I can assure you um I've seen some weird stuff uh going
+
+[9:03] around and uh more often than not people like copy paste, don't abstract because they just don't have the power to express certain um you know, certain um structures or they simply like either don't care or don't have the time to. And writing go lets us do this in a very quick and simple and efficient way. So this is a all a great value add.
+
+[9:31] Um as a consequence, uh in my firmware um you written using Temago, I can use basically, all the packages that um are available everywhere else. Like um I need to use crypto ECDSA um and crypto RAN as interfaces for the hardware uh that lets me do hardware accelerated crypto. Uh I can use a serialization library for CBOR, for example.
+
+[10:03] I can use um standard web COSC um um libraries to do C O S E uh signatures or I don't know use Zap for logging. I love Zap uh as much as I love slog uh I'm a Zap guy, I've always used Zap and I prefer it. So I can use zap, it might be well.
+
+[10:25] Like who cares? it's just grow. And that's the cool thing about this approach.
+
+[10:31] So um Now we know that we can write Go, we can write thin abstraction layer, everything like compiles down to a binary file, and I can just flash it to my board, right? But how does this happen? What is Tamago doing to make sure that this happens?
+
+[10:49] So in general, what happens with Tamago is that the compiler has been modified to include just enough um Essentially generating just enough assembly code to initialize the board and making sure that you know it runs. So setting up interrupts, uh initializing clocks, um console entropy sources, um interrupts controllers and so on and so forth. Um just as you would do with any operating system, like all operating system do this while initializing um hardware whenever they run.
+
+[11:32] But with the Margo in particular, you're doing much less, you're doing just enough so that this thing runs. In general, Tamago abstracted this away with a new Go OS target called Tamago, which funnily enough, um the Tobacco authors have been trying to upstream as Go as none uh for years now. Um nobody likes this that much for some reason in the Go Compiler community.
+
+[12:05] I think it's a cool idea. I think it would be a great addition, but I guess. So there are three functions that Tamago implements.
+
+[12:14] CPU unit, hardware unit zero, hardware unit one. Each of those do uh certain thing like CPU init uh provides the CPU whenever the binary like starts executing. Uh hardware init zero initializes everything that is required to run the GoRuntime and then hardware one continues the hardware setup for everything that um for example is not required by the hardware by the go runtime but needs to happen before your program runs.
+
+[12:46] Uh all of this is um implementable by your um Tamago board package. So you can add a new uh target for uh Tamago by just creating a new package, including this package in that creating a new package that implements all of those functions and so forth.
+
+[13:10] Including that in your program and just compiling. So it's also easier to extend to new hardware. So there are a few other bits that are required, like you need to tell the runtime where the RAM starts, when how large is the RAM that it can access and where to place the stack because this is no uh this is not a common operating system so you need to tell the runtime, hey, from this hardware to that hardware
+
+[13:40] you can start uh putting stuff and putting your code. Then there are other um functions that implement other bits and pieces that are required by the runtime. Like the go runtime requires a way to get nanoseconds acute timestamps and you implement that via the function another time.
+
+[14:01] Or you have a hardware accelerated um hardware accelerated um
+
+[14:11] um yeah for for the robots, I just had to remove my cat from the room, so sorry about that. So you have other accelerated entropy sources. You can implement that uh through the getRandomData uh function, which is then called by the crypto rand package, so it's all neat and clean.
+
+[14:30] Then you need a way to like print stuff on the serial and do that via the via the print k function. Um and optionally you can implement a function that uses interrupts to um wait for timers instead of polling, but uh if I'm not mistaken that's um not necessary all the time you can just do uh busy looping if your power requirements um do that. So yeah you need as I was as I said earlier, you
+
+[15:05] need memory, so you need to tell it uh where it starts, how large it is, which is and where it ends, most importantly, which is just the sum like sizes plus the start gives you the total size of the memory available and you need to delgo where it can start um placing the stack because if you think about it in this case you have your programming memory which has a certain size uh but to avoid override
+
+[15:32] overriding your program with uh the runtime data you just place it as an offset at an offset and by that time the runtime just does whatever the runtime does for allocating memory like the Gorotin stacks, the heap, the garbage collection, it all happens after RAM stack offset. Good things are interesting because um Tanago is one of the is a go-s target that sets the number of CPUs as one. So there are there is there is concurrency
+
+[16:15] but it there is no um parallelism because you just have one CPU available one CPU code available. Uh the it is abstracted in the same way, so you still have your P's and your M's and your G's, but instead of um instead of multiplexing over multiple threads, because there is no there are no threads um unless you have an operating system. Every Gorodin is basically scheduled on the same CPU.
+
+[16:48] This means that yields um if your Gorodin does some busy looping, it might starve other coroutines. So on Tamago Targets more than ever, it is important to add some runtime GhostCAD function calls in your busy loops so that other gourdings can keep working. Okay, robot one second.
+
+[17:13] I need to go back get my to get my cat because it's stuck somewhere. Uh don't count this as an interruption.
+
+[17:37] Okay, I'm back. As I was saying, um clocks are very important because um time slip relies on uh clocks, deadlines, context, timeouts, and stuff like that. And the way Tamago handles this is via as I said via the nanotime function that uh wires the clocks uh from the CPU from the SLC to the Goom timers and if uh there are no runnable Goroutines and the other function is implemented.
+
+[18:11] Um the wait um there is a way to wait for Goroutines without um you know spinning the CPU, checking a variable forever, which is by using interrupts. Um so when something happens, the CPU files an interrupt uh which gets handled by the interrupt controller in the macro, and which is then in turn um called which in in turn calls the interrupt controller which then you know tells the runtime that something is runnable so that the runtime
+
+[18:42] can you know keep going and do work. So, in essence, this is the flow of boot of a Tamago program. So in a general purpose computer, you have your booth RAM, your bootloader, your current your operating system kernel.
+
+[19:00] So at this point Linux is running. And then you know for example systemd uh or Kubernetes, uh schedule your pod or run your unit so that your program runs. In the Mago is a bit different because uh the reset vector uh calls you know starts reading from the flash memory, um and it starts executing code.
+
+[19:24] Um the first thing that gets executed, the CPU init, then the hardware initialization zero function, then the runtime, and then the next hardware initialization function. And after a while we reach main uh as soon as the initialization is. Okay, now we get to the meeting potatoes of this talk, which is um me learning new things.
+
+[19:47] Uh the way I learn new things uh is by working on some project and uh in this case um this is what i did i decided that i wanted to see how um how uh YubiKeys work, what is CTAP and how does do this thing work? And to do that I decided that the simplest thing that I could do was just you know roll my roll out my own because why not? Um uh and this is
+
+[20:18] was pre AI as well. So this is literally me slamming my um head in front of the specification of seat up and web out then. It was fun until it wasn't, but I like that so there are two uh sections in uh in uh Apasky for example you have web outven which is the API that the browser implements and then you have CTAP which is which is the API that the hardware bit, like the YubiKey implements.
+
+[20:48] So the browser mediates um requests between the hardware and the website, for example, and gives back results. It's very much a pipe. So data comes in and then data comes out.
+
+[21:04] It's in principle it is very simple. The details are interesting to say the least. So um I'm I focused on um pass keys because they are older age lately uh because they are very cool, very good bit of technology.
+
+[21:26] And pass keys are um what is called uh in CTAP uh lingo um a resident credential so um the hardware itself contains some private material like a private key that uh and the browser or the service actually on the other On the other side, owns the public key. So via some bits of public key cryptography, a browser or an application can verify that the owner of this USB dangle is someone that they know with some data
+
+[22:02] associated with it, and supposedly this is enough to log you in or work as a second authentication factor. Um, and there are two um of course there are two um um sections in these things. There is the registration in which the authenticator creates a private keyword um which stays in the authenticator.
+
+[22:28] And the relying party, in this case, the service of the website, for example, stores the public key. During the authentication, the section, the relying party sends a challenge which the authenticator signs with uh the corresponding private key, and the relying party then checks. If the signature checks out, then yeah, this Yeah, this person which is trying to authenticate as this user owns enough credential to uh let us log it in.
+
+[23:00] Um otherwise they don't let you in. Uh as simple as that. Um Um so in a way we are just proving to the relying party that we are that person.
+
+[23:12] And the most important thing is the most important requirement, especially on YubiKeys, is that the private key never exits the device. Once you create it, it stays there forever. If you lose your YubiKey, I really hope that you have another one registered somewhere else because you won't let they won't let you in.
+
+[23:33] Like there is no way um to extract the private key net of you know uh whatever um attack they manage to do on a hardware QPG. But we won't talk about that. So how does this work in the details?
+
+[23:51] Uh this is a USB device. So we had to manage USB. So how does USB work?
+
+[23:57] Like what's happening here? So we won't go into the details of how USB itself as a protocol works. Uh all that's important is that the hardware in this case um has USB um uh bits and pieces created like embedded in hardware.
+
+[24:17] So the hardware itself, the SOC on the USB hardware in Mark 2, does USB the USB dense like the enumeration, identification, exchange of information to understand the speed and stuff like that? Once that's happened, um we have a communication channel. Uh communication channel in this case will be USB heal, human interface devices.
+
+[24:39] Human interface devices protocol is incredibly simple. It's a half-duplex um protocol. So bits come in and bits go out in a sixty-four kilobyte package.
+
+[24:56] Um and that's it. Like you just request some um some hid uh packets from the interface and the return the return value is a slice of packets and that's it. So there is nothing fancy and USB HID is very cool because you can implement very complex protocols on top of it, like CTAPHID, which is the CTAP protocol implemented over USB Head.
+
+[25:25] So it's like an onion, like the more you peel, the more you go into the um lower levels. But in the end, it's just bites that go somewhere and then they go out somewhere else. Um it's very simple.
+
+[25:39] So for my implementation, I had to implement all the framing framing needed for Situp Heat to happen. Um because the Tamago standard library already implemented the USB bits, like the bits that are required to communicate with the USB hardware that it's on the SOC. And then implementing USB in is just a matter of sending a descriptor to the USB host, your computer, for example, that is well formatted, has all the relevant information, like uh what are
+
+[26:14] you, what are you what are your capabilities and stuff like that, and you just serialize that and blast it over the USB bus. Um it's the and that's it. Like you just have to do that.
+
+[26:26] If the USB also accepted, then yeah, you get an acknowledgement and you just go on with your day. So uh as I said we have sixty four kilobytes um sorry sixty four bytes this is sixty four bytes not kilobytes you have sixty four bytes total in uh uh HIIT packet. So how do we multiplex that?
+
+[26:53] Um the situp heat protocol is simple. Uh there are two kinds of packets: an initiation packet and a continuation packet. The initiation packet is sent over the um packets are sent over a channel which is a four-byte um number basically.
+
+[27:13] Um you establish a channel by sending a special uh packet called the initiation packet. Um you do a song and dance to uh establish the establish the channel number, and once you have a channel number, you can then start uh Sending and receiving packets. There is just enough in the header of the two packets to associate all the packets that are coming in with a single channel.
+
+[27:39] And once that's done, um you get rid of the header and just get the bit the payload bits. There are sequence numbers, sequence numbers that lets you chain those together. and yeah, once you get the last packet, you stop receiving and start processing.
+
+[28:01] And the adders on the initial continuation packet have just enough information to understand what channel has is being used, what are the sequence numbers, and how long should how many continuation packets or how many packets in general in the the the device is expected to receive? So we can it's all self-contained, that's what I'm trying to say. But But we're not happy with that.
+
+[28:32] Like okay, sure, but now we have a way to send up to seven kilobytes of data, seven point two kilobytes of data actually. Uh what do we do with it? Well, of course, we create another layer in this hypothetical onion.
+
+[28:47] And in this layer, we implement uh commands. There are several commands, like an initiation command that lets the two the device underlying party, uh, the browser in this case actually, um, to decide on a channel ID. Um there are ping, for example.
+
+[29:08] There's the reset command. There are all kinds of commands. There is also blink command, for example, which blinks the LEDs on the YubiKey to let you know yes, this is the YubiKey.
+
+[29:20] That you're looking for. Actually, the command is called wink, which is even funnier. Then there is a special command in CTAP2 requests called CTAPHID board cbor.
+
+[29:33] So CBOR is a serialization format which it was decided upon because it's compact, it's unambiguous, and it can be easily marshalled and unmarshalled by embedded devices. Um so what do we do again? We add another layer of interaction, another layer in our um.
+
+[29:55] Um and this layer is the CTAP2 requests layer. So to recap, we have USB, USB head. I think we should add a recap um oh no there we are.
+
+[30:08] So in the situp the situp head c port command, we define other commands which may require more than um just one packet because there are commands that also have like situp hit commands that require just one packet. We can define many more commands to establish credentials, to get information on um on uh YubiKey, for example, serial number and model and stuff like that, um, and to make credentials and to get exceptions, which is respectively registering a
+
+[30:43] new pass key and logging in with your new pass key. So again, um there are several layers. Each layer has a job.
+
+[30:54] Um so we start from WebAuth M from the from the browser, uh, and then we go to CTAP2, which lets us go into COR, then which then is get serialized to set up HID, which gets then serialized into USB heat packets, which get serialized into USB signaling, so electrical signals, and only then it reaches the controller and the hardware um which then blasts those over to the computer and then the dance goes back again um on
+
+[31:28] the relying party side. So we peel the onion, get the data from the onion, and do something with it. And uh that's all it is.
+
+[31:40] This is all a UBG does. A UBG is just implementing uh CBOR, uh sorry CTUP2, uh doing some serialization and writing and reading from uh um from a uh alpha duplex pipe. It's all bytes.
+
+[31:58] Everything is just bytes. So once you get yourself into the mindset that everything is just bytes, and what matters is how you frame the bytes, how you put bytes into sequences, this thing becomes much more approachable. So as I said in the beginning, um with Tamago we can share the business logic with a you know Linux program and a hardware program.
+
+[32:28] In this case I get I get to um you know, run unit tests on and fudging on my machine, which is a very beefy like 24 cores machine, and let it run for days and days on end uh trying to find a um a problem in my protocol specification and implementation, I can use all the familiar libraries. As I said, I used um a standard CBOR um library to Marshall and a Marshall. I use Golanxi linked
+
+[33:01] for to link my code. I use um Govon to check for vulnerabilities in my um in my bill of bill of materials, software bill of materials. I use JAP to log uh onto the serial port because everything is just there and for Zap, writing to standard output is just writing to uh the serial port when running in hardware.
+
+[33:25] It's just the same thing. It subtracted away just enough so that I don't really need to care about this. All I know is that I can call my functions and they eventually work.
+
+[33:37] In this case I did something um peculiar. Um I use the facility of the Linux kernel that lets me um create a soft USB device so I can read and write as if it was a USB device, physical USB device by reading and writing a file. This is uh the dummy hcd module, uh which should be available on the Fedora Linux kernel, and most kernels ship with it nowadays.
+
+[34:06] Um by default. If not you have to recompile your channel, I am so sorry. So what I did was wrap just enough of my business logic to read and write USB reports for which I have an implementation because the framing code is my business logic, it's part of my business logic.
+
+[34:28] And this means that I can uh technically run just enough code required to log in with pass keys on my computer. And that's so cool because I can end-to-end test USB framing, USB heat framing on my laptop without requiring any kind of hardware. And funnily enough, this is what I did.
+
+[34:50] I finished the implementation while I was um traveling on a plane uh to a company retreat, and I finished some of the implementation of some CTU um c board commands on a plane uh via SSH with Wi-Fi airplane. It was insane because I could like hack on USB things remotely just because Go lets me um abstract the right way and abstract in a way that it's easy for me to um swap out the codes because for
+
+[35:25] example um in USB ArmoryLand with in Tamago Land um I replaced that main with another main uh that wired in the Tamago libraries to talk with the hardware. Um and for example, uh the the the most pressing example here besides USB is Safe which is my API to um uh interact with private key material. On the Linux process, I have safe memory, new memory, which is just a struct in memory with a mutex.
+
+[36:00] Great for unit testing. On the army, I have saved.new Armory which read and writes uh private key material encrypted with the uh embedded secret not extractable fingers crossed um Um device key, uh each device, each USB armonally has a separate key. Um and then write it to uh migrate SDK so it's there forever, or at least I resolved the thing, but I digress.
+
+[36:32] Now I want to show you some bits of codes that highlight this distinction. So for example, in Linux land, which is Fido underscore Linux, I create a new authentic with a new memory and a locker, in this case zap locker, and then I call ctapit.new arbitrator. With the same out-end process.
+
+[36:57] So the CP then out-end processes are structs are the same. In fact, if you look down, you will see that I initialize new armory with a new, you know, all the dependencies required. Then create a new authenticator with that s with that uh safe store, and then call again new arbitrator.
+
+[37:19] It's the same thing. It's just that I'm replacing the interfaces. I'm implementing and in the interfaces required for private key storage and handling uh between the two implementations.
+
+[37:36] Then another interesting thing is the safe boundary for credential source. Like we have um we have a counter, the protocol requires us to keep a counter of for replayability, so that you can replay already seen um credentials uh exchanges. And then I have assigning operation, like I need to assign bytes to uh show the relying party that I am who I am and I need to increment um the signature counter.
+
+[38:12] Yeah. So in this case, um yeah, you know what? Uh let's remove this thing.
+
+[38:19] Uh let's remove a counter operation across the safe boundary robot. This is not for me, not for you. So the same operations have widely different lifetimes, the widely different things that they do.
+
+[38:31] There is an interface that we have called uh increment signature counter because um CDUp2 requires counters uh uh to avoid replaying um accepting uh replayed uh authentication requests. Um so in the memory one I have a counter uh which is an atomic uh counter or most probably a mutex so there is a locking and unlocking in there. I just you know sort counter plus plus nice.
+
+[39:04] it's just a counter. it's in memory. In ArmorySafe, I need to index my credential because each credential has a different counter in this case.
+
+[39:16] And then I persist locked called persist lock. What persist lock does is it does the encoding and encryption as you can see down there, and then it writes the resulting blocks to the micro micro SD and then update the internal state. So it's the same interface, but one writes row bytes to the to a migraine SD and one increments anatomic countdown, but from the up you know from the outside, it's just it's just a function call
+
+[39:47] so uh then to rub all things together um I have a couple just targets uh or to you know create the Tamago elf and to flush to my devices or on the other hand I just have go build um you know fide the Linux because it's just a Go program uh which is nice Uh another interesting uh bit here, maybe a note from a note for me, not for you robot. The one go module to build
+
+[40:20] targets goes after the codes uh the actually I think I can delete this. Yeah, let's delete that. Anyway, resuming.
+
+[40:30] Another interesting bit is the the packet, the initialization packet in this case. So we have a channel ID, a seed, a command, and a length. And then we have the payload.
+
+[40:43] So if you sum this up, it sums up to 64 bytes. Um Instead of passing around slices of bytes, I decided to pass around bytes buffer and to use IOReader and writer to to um partition the thing. So for example,
+
+[41:11] in this case if uh I call parse channel id and this
+
+[41:20] Yeah, I have I parse the channel ID by pars it by reading from BR which is my m bytes reader and then I read full the command into uh something that is you know uh one byte in size. Uh and then I pass the payload length which then reads just two bytes off of the reader, and then I read the rest of the data into a byte slice. So there is no subslicing, there is no indices
+
+[41:50] to remember, you just have um destination structs and destination bytes slices of a given size dictated by the protocol. I I did not come up with this. This is the protocol that tells me that you know the CDs for bytes in size.
+
+[42:05] And uh You just do that, so you minimize the chances of reading out of bounds and stuff like that. Uh, another interesting case is for example, this comes from a unit test. Um if I add more than uh one init packet and I try to process it, um the doing it this way lets me know if there are any bytes left over, and if there are how many, and if there are um yeah a given uh
+
+[42:44] oh no, fuck me. Yeah. Sort of fun thing.
+
+[43:01] Yeah, a cool uh okay so an outdoor loader report gets a protocol error is about um parsing a packet which is out of out of order. So if um to model for example a relying party that sends packets out of order, uh I can do that in a unit test because I can just create a packet uh with some bogus data like 0x42 in the entire debit, um initialize um processor that has already read one packet
+
+[43:37] one, so it's it expect packet two, um, and just create a packet which has a larger or smaller uh packet number, and I can unit test that my business logic is handling those cases correctly, like in this case. And then I can do the coolest thing ever, which is fuzzing. I can create a fudger that see it with enough um you know in initialization data and it will just start doing sessions against the arbitrator um structure
+
+[44:13] which implements uh the um CTAP package arbitrary thingy and we'll just go there and find the issues and find bugs and this is incredibly cool because I am testing uh the most sensible piece of code in this thing because besides cryptography and besides the implementation of the command themselves, because this is also a stability um improvement. Like if in a previous implementation I did l several uh lots of byte slicing, right? Byte slicing underfudging collapses almost
+
+[44:48] immediately because for sure you have several walk by one errors that you didn't see. And that's just the reality of life. And um in this way, using I/O readers and stuff, I minimize the chance of that happening, but Fudzing lets me uncover all the other sections in which this might still happen.
+
+[45:12] And I can just do that because it's a Go package. I can test my business logic. I don't have to think about that.
+
+[45:20] I just write Go code. It's all cool. Like I know that one of the points in this talk is just Go code.
+
+[45:28] I have written uh as I said, I'm not a hardware engineer, but I've written some C code in for a hardware devices for in my hobby in my free time. And I cannot understate how hard it is to test your thing. How hard it is to say, okay, this thing is 100% working.
+
+[45:47] This thing is 100% testable. It is 100% tested and fuzzed. Gold makes these a breed.
+
+[45:55] You almost don't have to think about it. And in fact, I just used the the the the common common stuff like in just lint in Vox Golangxi High Lin uh I have error check, GoVet, static check, uh go sec and I threw in some nix for good measure so that I have always the same version of my packages uh available in a way that's reproducible across machines. This thing was built on macOS and on Linux, which
+
+[46:29] is very cool, not many uh and you know with very low variance uh which is again very cool and not something that you can do on all languages cross-compiling this easy, this is just go. I think just go as a cross-compiling system that is this easy to move across operating system. In this case, move across operating system targeting a another yet another operating system.
+
+[46:57] So this is the demo and blah blah blah. So um
+
+[47:08] Removing the US makes our life easier as hardware engineers, I would say. If I'm working on the kind of applications that need a way to write code fast, uh code that's secure, code that's um easy to read, and nowadays also code that fits most probably in the context window of your LLM agent uh with complete knowledge of everything that happens at the software level and a bit of the hardware level as well. Um I think that
+
+[47:42] the Mago is a great um way to do that. Um separating the business logic from all the rough bits uh and just focusing on making the best business logic possible, figuring figuring out uh ways to do things more elegantly, more secure, more less prone to errors, using all the tooling that you already have and know and love or maybe Or maybe not, I don't know. Um to make sure that this happens.
+
+[48:13] Cross-compiling everywhere you go, just you just need to have your computer with you. Uh it's it's uh it's incredible. It's a really nice piece of software.
+
+[48:24] It's a really nice uh way to engineer embedded software. Um and I wish it was easier to find uh lower power and um very powerful uh lower power um electrical device but very powerful um with lots of resources hardware so that tamago could run on it um we are getting that, I'm sure, in a couple years because um Moore's law is not that apparently. Um, but in the meantime, we can enjoy Tamago on Raspberry Pis, if
+
+[48:59] I'm not mistaken, uh all the USB armories because disclosure USB Armory makers also built Tamago. Um I'm not affiliated by them. I just you know I'm I just love this this thing.
+
+[49:12] I just have I've had fun with it. And yeah, you can find the sources and examples uh for my project on GitHub. And uh yeah, thank you for thank you for listening

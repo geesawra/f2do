@@ -4,6 +4,9 @@
 
 // Store child window object which will display slides with notes
 var notesWindow = null;
+var presenterTimerElapsed = 0;
+var presenterTimerStartedAt = null;
+var presenterTimerInterval = null;
 
 var isParentWindow = window.parent == window;
 
@@ -17,7 +20,7 @@ if (isParentWindow) {
 
 function toggleNotesWindow() {
   if (!isParentWindow) return;
-  if (notesWindow) {
+  if (notesWindow && !notesWindow.closed) {
     notesWindow.close();
     notesWindow = null;
     return;
@@ -44,15 +47,28 @@ function initNotes() {
   var w = notesWindow;
   var slidesUrl = window.location.href;
 
-  // Hack to apply css. Requires existing html on notesWindow.
-  w.document.write("<div style='display:none;'></div>");
+  w.document.write('<!doctype html><html><head></head><body></body></html>');
 
   w.document.title = window.document.title;
 
   var slides = w.document.createElement('iframe');
   slides.id = 'presenter-slides';
+  function fitPresenterSlides() {
+    if (typeof slides.contentWindow.scaleSlidesToViewport === 'function') {
+      slides.contentWindow.scaleSlidesToViewport();
+    }
+  }
+  slides.addEventListener('load', function() {
+    slides.contentDocument.body.classList.add('presenter-preview');
+    fitPresenterSlides();
+  });
   slides.src = slidesUrl;
   w.document.body.appendChild(slides);
+  var previewObserver = new w.ResizeObserver(fitPresenterSlides);
+  previewObserver.observe(slides);
+  w.addEventListener('unload', function() {
+    previewObserver.disconnect();
+  });
 
   var curSlide = parseInt(localStorage.getItem(destSlideKey()), 10);
   var formattedNotes = '';
@@ -75,18 +91,51 @@ function initNotes() {
   notes.innerHTML = formattedNotes;
   w.document.body.appendChild(notes);
 
+  var timer = w.document.createElement('div');
+  timer.id = 'presenter-timer';
+
+  var timerLabel = w.document.createElement('span');
+  timerLabel.id = 'presenter-timer-label';
+  timerLabel.textContent = 'Elapsed';
+  timer.appendChild(timerLabel);
+
+  var timerDisplay = w.document.createElement('time');
+  timerDisplay.id = 'presenter-timer-display';
+  timerDisplay.setAttribute('role', 'timer');
+  timerDisplay.setAttribute('aria-live', 'off');
+  timerDisplay.textContent = '00:00';
+  timer.appendChild(timerDisplay);
+
+  var timerToggle = w.document.createElement('button');
+  timerToggle.id = 'presenter-timer-toggle';
+  timerToggle.type = 'button';
+  timerToggle.textContent = 'Pause';
+  timer.appendChild(timerToggle);
+
+  var timerReset = w.document.createElement('button');
+  timerReset.id = 'presenter-timer-reset';
+  timerReset.type = 'button';
+  timerReset.textContent = 'Reset';
+  timer.appendChild(timerReset);
+
+  w.document.body.appendChild(timer);
+
   w.document.close();
 
   function addPresenterNotesStyle() {
     var el = w.document.createElement('link');
     el.rel = 'stylesheet';
     el.type = 'text/css';
-    el.href = PERMANENT_URL_PREFIX + 'notes.css';
-    w.document.body.appendChild(el);
+    el.href = PERMANENT_URL_PREFIX + 'notes.css?v=presenter-timer-2';
+    el.addEventListener('load', fitPresenterSlides);
     w.document.querySelector('head').appendChild(el);
   }
 
   addPresenterNotesStyle();
+
+  timerToggle.addEventListener('click', togglePresenterTimer, false);
+  timerReset.addEventListener('click', resetPresenterTimer, false);
+  startPresenterTimer();
 
   // Add listener on notesWindow to update notes when triggered from
   // parent window
@@ -101,6 +150,75 @@ function formatNotes(notes) {
     }
   }
   return formattedNotes;
+}
+
+function formatElapsedTime(milliseconds) {
+  var totalSeconds = Math.floor(milliseconds / 1000);
+  var minutes = Math.floor(totalSeconds / 60);
+  var seconds = totalSeconds % 60;
+  return (minutes < 10 ? '0' : '') + minutes + ':' + (seconds < 10 ? '0' : '') + seconds;
+}
+
+function updatePresenterTimer() {
+  if (!notesWindow || notesWindow.closed) {
+    if (presenterTimerInterval !== null) {
+      window.clearInterval(presenterTimerInterval);
+      presenterTimerInterval = null;
+    }
+    return;
+  }
+
+  var display = notesWindow.document.getElementById('presenter-timer-display');
+  if (!display) return;
+
+  var elapsed = presenterTimerElapsed;
+  if (presenterTimerStartedAt !== null) {
+    elapsed += Date.now() - presenterTimerStartedAt;
+  }
+  display.textContent = formatElapsedTime(elapsed);
+
+  var toggle = notesWindow.document.getElementById('presenter-timer-toggle');
+  if (toggle) {
+    toggle.textContent = presenterTimerStartedAt === null ? 'Start' : 'Pause';
+  }
+}
+
+function startPresenterTimer() {
+  if (presenterTimerStartedAt === null) {
+    presenterTimerStartedAt = Date.now();
+  }
+  if (presenterTimerInterval === null) {
+    presenterTimerInterval = window.setInterval(updatePresenterTimer, 250);
+  }
+  updatePresenterTimer();
+}
+
+function pausePresenterTimer() {
+  if (presenterTimerStartedAt !== null) {
+    presenterTimerElapsed += Date.now() - presenterTimerStartedAt;
+    presenterTimerStartedAt = null;
+  }
+  if (presenterTimerInterval !== null) {
+    window.clearInterval(presenterTimerInterval);
+    presenterTimerInterval = null;
+  }
+  updatePresenterTimer();
+}
+
+function togglePresenterTimer() {
+  if (presenterTimerStartedAt === null) {
+    startPresenterTimer();
+  } else {
+    pausePresenterTimer();
+  }
+}
+
+function resetPresenterTimer() {
+  presenterTimerElapsed = 0;
+  if (presenterTimerStartedAt !== null) {
+    presenterTimerStartedAt = Date.now();
+  }
+  updatePresenterTimer();
 }
 
 function updateNotes() {
