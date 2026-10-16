@@ -49,8 +49,7 @@ func NewArmory(logger *zap.SugaredLogger, recordLBA int) (Safe, error) {
 
 	imx6ul.DCP.Init()
 	if !imx6ul.SNVS.Available() {
-		logger.Warn("SNVS/unique OTPMK unavailable; DCP uses the non-unique development test key",
-			zap.String("security", "development-only"),
+		logger.Warn("SNVS/unique OTPMK unavailable; DCP uses the non-unique development test key")
 		)
 	}
 	if err := armoryMedium.Detect(); err != nil {

@@ -16,5 +16,5 @@
 <rect class="common" x="570" y="140" width="460" height="66" rx="8"/><text class="label" x="800" y="181">Go runtime + standard library</text>
 <rect class="os" x="90" y="218" width="460" height="132" rx="8"/><text class="label" x="320" y="290">Kernel + OS services & drivers</text>
 <rect class="board" x="570" y="218" width="460" height="132" rx="8"/><text class="label" x="800" y="290">Board + SoC support</text>
-<rect class="shared" x="90" y="362" width="940" height="56" rx="8"/><text class="label" x="560" y="410">Hardware</text>
+<rect class="shared" x="90" y="362" width="940" height="56" rx="8"/><text class="label" x="560" y="400">Hardware</text>
 </svg>
