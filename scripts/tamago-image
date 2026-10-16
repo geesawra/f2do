@@ -58,7 +58,7 @@ done
 [[ -f "$config" ]] || die "Armory Mk II imximage.cfg does not exist: $config"
 
 package() {
-	local objcopy=${OBJCOPY:-objcopy}
+	local objcopy=${OBJCOPY:-arm-none-eabi-objcopy}
 	local mkimage=${MKIMAGE:-mkimage}
 
 	command -v "$objcopy" >/dev/null 2>&1 ||
@@ -95,9 +95,6 @@ package() {
 }
 
 if [[ "${TAMAGO_IMAGE_CONTAINER:-}" == 1 ]]; then
-	# The container has native binutils; GNU objcopy reads ARM ELF files even
-	# though the utility itself is built for the packaging host.
-	: "${OBJCOPY:=objcopy}"
 	package
 	exit 0
 fi

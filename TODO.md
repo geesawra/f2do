@@ -111,6 +111,8 @@ The proposed port map and target architecture are documented in
 - [x] Add pinned Armory compiler, image, and flash tooling to the Nix flake.
 - [x] Package the canonical `.imx` image step in the pinned Alpine Docker
   image, with host-tool fallback when Docker is unavailable.
+- [x] Fix image packaging with ARM cross-binutils on Linux x86; verify the
+  amd64 and arm64 containers against an ARM firmware ELF.
 - [x] Add explicit `just` recipes for ELF/image generation, SDP loading, and
   guarded persistent-media flashing.
 - [x] Implement the Armory Mk II USB HID adapter and target command.

@@ -397,9 +397,12 @@ target shell Linux-first; the modified TamaGo compiler and USB SDP workflow
 must not be represented as available on unsupported hosts.
 
 The canonical `.imx` packager is a pinned Alpine Docker image. It receives the
-host-built ELF and the pinned Armory `imximage.cfg`, runs ARM `objcopy` and
-`mkimage`, and writes the resulting `.bin` and `.imx` files into the host
-`build/` directory. The container never receives USB or block-device access.
+host-built ELF and the pinned Armory `imximage.cfg`, runs
+`arm-none-eabi-objcopy` and `mkimage`, and writes the resulting `.bin` and
+`.imx` files into the host `build/` directory. The container never receives
+USB or block-device access.
+The container installs ARM cross-binutils on every host architecture; native
+x86 binutils cannot convert the ARM ELF.
 If Docker is unavailable, the recipes may fall back to host packaging only
 when both required tools are present, with an explicit warning.
 
