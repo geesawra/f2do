@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$(uname -s)" != Linux ]]; then
+	echo "tamago-udev-install: udev rules require a Linux host" >&2
+	exit 1
+fi
+
+udevadm=$(command -v udevadm) || {
+	echo "tamago-udev-install: udevadm is required; install your distribution's udev package" >&2
+	exit 1
+}
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+rule=70-f2do-armory.rules
+as_root=()
+if ((EUID != 0)); then
+	as_root=(sudo)
+fi
+
+"${as_root[@]}" install -D -m 0644 "$repo_root/udev/$rule" "/etc/udev/rules.d/$rule"
+"${as_root[@]}" "$udevadm" control --reload-rules
+
+echo "Installed /etc/udev/rules.d/$rule and reloaded udev rules."
+echo "Unplug and reconnect the Armory in SDP mode, then run:"
+echo "  just tamago-load image=build/f2do_armory-microsd.imx"
+echo "Access is granted to the active local login session; SSH-only sessions require root."

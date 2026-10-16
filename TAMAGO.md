@@ -412,6 +412,7 @@ Add separate `just` targets for:
 just tamago-elf medium=microsd
 just tamago-image medium=microsd
 just tamago-build medium=microsd
+just tamago-udev-install
 just tamago-load image=build/f2do_armory-microsd.imx
 just tamago-flash image=build/f2do_armory-microsd.imx device=/dev/...
 ```
@@ -432,6 +433,15 @@ the ELF entry. Boot beyond the blank SDP USB device has been confirmed on
 physical hardware.
 
 `tamago-load` must use `armory-boot-usb` for non-destructive SDP execution.
+On Linux, run `just tamago-udev-install` once, then unplug and reconnect the
+Armory in SDP mode before loading. The target uses `sudo` to install
+[`udev/70-f2do-armory.rules`](udev/70-f2do-armory.rules) into
+`/etc/udev/rules.d` and reload udev. The rules grant the active local login
+session access to the USB and hidraw nodes for the Mk II's `15a2:007d` and
+`15a2:0080` SDP devices. They require a session manager that handles the
+`uaccess` tag, such as systemd-logind; an SSH-only session needs root access.
+See the pinned [loader's Linux permissions documentation](https://github.com/usbarmory/armory-boot/blob/2c26f96024c6fe9b7994b4ca8360f908aca45d24/cmd/armory-boot-usb/README.md#permissions).
+
 `tamago-flash` is a separate, interactive, destructive operation: it requires
 an explicit device, prints the target, refuses an empty/default device, warns
 that existing media contents will be destroyed, and requires confirmation.

@@ -1,0 +1,4 @@
+# USB armory Mk II in i.MX6UL/6ULL Serial Download Protocol mode.
+# Apply before 73-seat-late.rules grants access to the active local user.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="15a2", ATTR{idProduct}=="007d|0080", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="15a2", ATTRS{idProduct}=="007d|0080", MODE="0660", TAG+="uaccess"

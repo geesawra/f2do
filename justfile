@@ -32,6 +32,10 @@ tamago-image medium="microsd":
 tamago-build medium="microsd":
     raw_medium="{{medium}}"; medium="${raw_medium#medium=}"; just tamago-image medium="$medium"; bash scripts/tamago-build-info
 
+# Install Linux USB permissions for the active local user (uses sudo).
+tamago-udev-install:
+    bash scripts/tamago-udev-install
+
 tamago-load image medium="microsd":
     image_path="{{image}}"; image_path="${image_path#image=}"; if [[ -z "$image_path" ]]; then echo "image is required (for example: just tamago-load image=build/f2do_armory-microsd.imx)" >&2; exit 1; fi; if [[ ! -f "$image_path" ]]; then echo "image does not exist: $image_path" >&2; exit 1; fi; nix develop .#default --command armory-boot-usb -i "$image_path"
 

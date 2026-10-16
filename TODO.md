@@ -115,6 +115,8 @@ The proposed port map and target architecture are documented in
   amd64 and arm64 containers against an ARM firmware ELF.
 - [x] Add explicit `just` recipes for ELF/image generation, SDP loading, and
   guarded persistent-media flashing.
+- [x] Add Linux udev rules and an install target for unprivileged SDP loading;
+  verify the rules and installer.
 - [x] Implement the Armory Mk II USB HID adapter and target command.
 - [x] Configure the Armory OUT endpoint so a 64-byte report completes TamaGo's
   initial receive transfer; build both storage selections.
