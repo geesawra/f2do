@@ -24,6 +24,8 @@ Fewer components to **configure**, **update**, **maintain**, and **defend**.
 Treat protocol, parsing and validation like *standard* Go code & tests.
 
 : The key design choice is to keep protocol parsing and validation independent of the hardware. I can run that shared code on a laptop, where tests, fuzzing, static analysis, and USB emulation are convenient, then use board-specific adapters for storage and device I/O.
+: Laptop photo: Jarkko Laine, transparency derivative by Baryonic Being, CC BY 2.0 (https://creativecommons.org/licenses/by/2.0/), https://commons.wikimedia.org/wiki/File:MacBook_Pro_transparency.png
+: Board photo: Raspberry Pi 4 Model B by Laserlicht / Wikimedia Commons, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), https://commons.wikimedia.org/wiki/File:Raspberry_Pi_4_Model_B_-_Top.jpg
 
 ## Go reaches the board through a small contract
 
@@ -88,11 +90,12 @@ The Go runtime manages the heap, goroutine stacks, and garbage collection.
 
 ## FIDO2 on the USB Armory Mk II
 
-.image graphics/hardware-placeholder.png _ 780
+.html graphics/armory-hardware.html
 
 **f2do: a bare-metal security key written in Go.**
 
 : We have seen what it takes to run Go on this board. Now, here is the application: f2do is an experimental FIDO2 authenticator. It connects to a browser over USB and handles requests to register or use a credential. Next, follow one of those requests through WebAuthn and CTAP2.
+: USB Armory Mk II photo: USB armory project, https://github.com/usbarmory/usbarmory/wiki/Mk-II-Introduction
 
 ## WebAuthn and CTAP2 meet at the device
 

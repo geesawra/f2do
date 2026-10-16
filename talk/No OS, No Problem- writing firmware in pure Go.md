@@ -6,11 +6,9 @@ Questi sono appunti estesi. L'ordine del talk, gli estratti da mostrare e le not
 
 Prima di entrare nel runtime vi faccio vedere cosa ho costruito: f2do, un autenticatore FIDO2 scritto in Go per la USB Armory Mk II. Il token è implementato sia come programma Linux sia come firmware bare metal. I due entry point usano gli stessi package di protocollo; cambiano l'I/O USB e il backend delle credenziali. Alla fine vedremo la registrazione di una passkey e il login sulla board.
 
-La foto nella prima slide del progetto è per ora un gatto: `graphics/hardware-placeholder.png` riserva lo spazio per una foto dei componenti hardware. Una foto orizzontale 16:9 può sostituire direttamente quel file.
+La slide del progetto mostra la USB Armory Mk II nella foto ufficiale `graphics/usb-armory-mk2.png`. Fonte: https://github.com/usbarmory/usbarmory/wiki/Mk-II-Introduction
 
-Prompt del placeholder, generato con ImageGen integrato:
-
-> Use case: photorealistic-natural. Asset type: temporary photo placeholder in a technical conference slide, later replaced by a hardware photograph. Primary request: one cute tabby kitty sitting on a simple light neutral surface. Style: natural, candid photography with soft daylight and realistic fur. Composition: landscape 16:9, the entire kitty clearly visible near the center, clean uncluttered background. Constraints: no text, no logos, no watermark, no hardware or electronics. This is a playful temporary placeholder, keep it simple.
+Il confronto tra laptop e board usa invece una Raspberry Pi 4 come esempio di single-board computer: foto di Laserlicht / Wikimedia Commons, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), https://commons.wikimedia.org/wiki/File:Raspberry_Pi_4_Model_B_-_Top.jpg
 
 Quello di cui parlerò oggi è un esperimento che ho portato avanti per alcuni anni in realtà, che esplora i confini entro i quali Go come linguaggio di programmazione può inserirsi nel contesto di un sistema embedded.
 
